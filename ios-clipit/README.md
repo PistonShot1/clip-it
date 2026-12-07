@@ -1,0 +1,95 @@
+# Clip It — iOS (Swift, SwiftUI)
+
+Syncs clipboard text with your other Clip It devices on the **same Wi-Fi**. No server:
+Bonjour (`NWListener` + `NWBrowser`) finds devices, and data goes over an end-to-end
+encrypted WebSocket built on Network.framework and CryptoKit (see `../PROTOCOL.md`).
+No third-party dependencies.
+
+```
+ios-clipit/
+├── project.yml              # XcodeGen spec → generates ClipIt.xcodeproj
+├── ClipIt/
+│   ├── ClipItApp.swift      # app entry; starts/stops sync with the app lifecycle
+│   ├── ContentView.swift    # SwiftUI screen (PasteButton, pairing, devices, activity)
+│   ├── SyncEngine.swift     # listener, browser, connections, pairing, clip routing
+│   ├── Crypto.swift         # P-256 ECDH, HKDF, AES-256-GCM, pairing code
+│   ├── Protocol.swift       # JSON messages
+│   └── Store.swift          # identity + paired devices (UserDefaults)
+└── ClipItTests/CryptoVectorsTests.swift   # cross-platform crypto vectors
+```
+
+## Requirements
+
+- macOS with **Xcode 15+**
+- **XcodeGen**, which generates the `.xcodeproj` (a hand-written project file breaks easily):
+  ```bash
+  brew install xcodegen
+  ```
+- An iPhone/iPad on **iOS 16+**. The Simulator works for the UI and for talking to a Mac
+  on the same machine. For real syncing, use a physical device on the same Wi-Fi.
+
+## Run
+
+```bash
+cd ios-clipit
+xcodegen            # creates ClipIt.xcodeproj (+ ClipIt/Info.plist)
+open ClipIt.xcodeproj
+```
+
+In Xcode:
+
+1. Select the **ClipIt** target → **Signing & Capabilities** → pick your **Team**.
+   A free Apple ID works for running on your own device. If the bundle id is taken,
+   change `com.nandaprian.clipit` to something unique.
+2. Choose your iPhone as the run destination → **Run ▶**.
+3. On first launch iOS asks: *"Clip It would like to find and connect to devices on your
+   local network"*. Tap **Allow**. If you tapped Don't Allow, turn it back on in
+   *Settings → Privacy & Security → Local Network*.
+
+Run the tests with **⌘U**, or:
+
+```bash
+xcodebuild test -project ClipIt.xcodeproj -scheme ClipIt \
+  -destination 'platform=iOS Simulator,name=iPhone 15'
+```
+
+Re-run `xcodegen` whenever you add or remove source files.
+
+## Using it
+
+1. Open Clip It on your desktop or Android phone on the same Wi-Fi.
+2. The devices connect and show a **6-digit code**. Check it matches on both screens,
+   then tap **Accept** on both.
+3. **Other device → iPhone:** while Clip It is open, received clips go straight onto the
+   iPhone clipboard.
+4. **iPhone → other devices:** tap the **Paste** button. It's Apple's `PasteButton`, so
+   there's no "Allow Paste" prompt.
+
+## iOS limitations (by design, not bugs)
+
+- **Foreground only.** iOS suspends apps in the background and closes their sockets,
+  so sync pauses when you leave the app and reconnects (in about a second) when you come
+  back. Paired devices are remembered.
+- **No automatic clipboard watching.** iOS doesn't let apps observe the clipboard, and
+  reading it triggers a privacy prompt, which is why sending goes through the Paste button.
+
+Good v2 options for iOS:
+
+- A **Share Extension** ("Share → Clip It" from any app)
+- An **App Intent / Shortcuts action** ("Send clipboard to my Mac"), which can go on the
+  Action Button or Back Tap
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Nothing under "Nearby" | Check Local Network permission (Settings → Privacy & Security → Local Network → Clip It). Same Wi-Fi? Guest networks often block Bonjour. |
+| "Listener failed" in Activity | Another app is using port 47823, or you're on the Simulator while the desktop app is running on the same Mac. Quit one of them. |
+| Stuck on "Connecting…" | Firewall on the other device is blocking TCP 47823. |
+| Debug without another device | From a computer on the same Wi-Fi: `python ../tools/fake_peer.py <iphone-ip> --send hi` |
+
+## Notes
+
+- The private key is in `UserDefaults`. Moving it to the Keychain is the obvious
+  hardening step before shipping.
+- Text only for now.

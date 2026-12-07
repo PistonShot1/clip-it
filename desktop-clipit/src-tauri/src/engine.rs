@@ -1,0 +1,604 @@
+//! Sync engine: WebSocket server + clients, mDNS discovery, pairing and
+//! encrypted clip exchange. UI-facing state is pushed to the webview through
+//! the "state" event.
+
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    net::IpAddr,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+        Arc, Mutex,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use futures_util::{SinkExt, StreamExt};
+use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpListener,
+    sync::mpsc,
+};
+use tokio_tungstenite::{tungstenite::Message as WsMsg, WebSocketStream};
+
+use crate::{
+    clipboard::ClipCmd,
+    crypto::{self, Identity},
+    protocol::{ClipPayload, Msg, PORT, PROTOCOL_VERSION, SERVICE_TYPE},
+    store::{Store, TrustedPeer},
+};
+
+const PLATFORM: &str = "desktop";
+const MAX_HISTORY: usize = 30;
+
+// ---------- UI snapshot types ----------
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Me {
+    pub id: String,
+    pub name: String,
+    pub port: u16,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UiConn {
+    conn_id: u64,
+    addr: String,
+    peer_id: Option<String>,
+    name: Option<String>,
+    platform: Option<String>,
+    status: &'static str,
+    code: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UiDiscovered {
+    id: String,
+    name: String,
+    platform: String,
+    addrs: Vec<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryItem {
+    direction: &'static str, // "in" | "out" | "info"
+    text: String,
+    device: String,
+    ts: i64,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UiState {
+    me: Me,
+    auto_send: bool,
+    connections: Vec<UiConn>,
+    discovered: Vec<UiDiscovered>,
+    trusted: Vec<TrustedPeer>,
+    history: Vec<HistoryItem>,
+}
+
+// ---------- internal state ----------
+
+struct PeerHello {
+    id: String,
+    name: String,
+    platform: String,
+    pub_key: String,
+}
+
+struct Conn {
+    tx: mpsc::UnboundedSender<WsMsg>,
+    initiator: bool,
+    addr: String,
+    peer: Option<PeerHello>,
+    key: Option<[u8; 32]>,
+    code: Option<String>,
+    local_trust: bool,
+    remote_accept: bool,
+}
+
+impl Conn {
+    fn status(&self) -> &'static str {
+        match (&self.peer, self.local_trust, self.remote_accept) {
+            (None, _, _) => "handshaking",
+            (Some(_), false, _) => "needs_approval",
+            (Some(_), true, false) => "waiting_for_peer",
+            (Some(_), true, true) => "ready",
+        }
+    }
+
+    fn send(&self, msg: &Msg) {
+        if let Ok(json) = serde_json::to_string(msg) {
+            let _ = self.tx.send(WsMsg::Text(json));
+        }
+    }
+
+    fn close(&self) {
+        let _ = self.tx.send(WsMsg::Close(None));
+    }
+}
+
+struct Discovered {
+    id: String,
+    name: String,
+    platform: String,
+    addrs: Vec<IpAddr>,
+}
+
+#[derive(Default)]
+struct Inner {
+    next_id: u64,
+    conns: HashMap<u64, Conn>,
+    discovered: HashMap<String, Discovered>, // key: mDNS fullname
+    connecting: HashSet<String>,             // peer ids we're dialing
+    seen_clips: VecDeque<String>,
+    history: VecDeque<HistoryItem>,
+}
+
+pub struct Engine {
+    app: AppHandle,
+    identity: Identity,
+    me: Me,
+    my_pub: String,
+    store: Mutex<Store>,
+    inner: Mutex<Inner>,
+    clip_tx: Sender<ClipCmd>,
+    pub auto_send: AtomicBool,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn preview(s: &str) -> String {
+    let p: String = s.chars().take(200).collect();
+    if p.len() < s.len() { format!("{p}…") } else { p }
+}
+
+impl Engine {
+    pub fn new(app: AppHandle, store: Store, identity: Identity, clip_tx: Sender<ClipCmd>) -> Arc<Self> {
+        let me = Me { id: store.id().to_string(), name: store.name().to_string(), port: PORT };
+        let my_pub = identity.public_b64();
+        Arc::new(Self {
+            app,
+            identity,
+            me,
+            my_pub,
+            store: Mutex::new(store),
+            inner: Mutex::new(Inner::default()),
+            clip_tx,
+            auto_send: AtomicBool::new(true),
+        })
+    }
+
+    // ---------- state for the UI ----------
+
+    pub fn snapshot(&self) -> UiState {
+        let inner = self.inner.lock().unwrap();
+        let mut connections: Vec<UiConn> = inner
+            .conns
+            .iter()
+            .map(|(id, c)| UiConn {
+                conn_id: *id,
+                addr: c.addr.clone(),
+                peer_id: c.peer.as_ref().map(|p| p.id.clone()),
+                name: c.peer.as_ref().map(|p| p.name.clone()),
+                platform: c.peer.as_ref().map(|p| p.platform.clone()),
+                status: c.status(),
+                code: if c.local_trust { None } else { c.code.clone() },
+            })
+            .collect();
+        connections.sort_by_key(|c| c.conn_id);
+        let discovered = inner
+            .discovered
+            .values()
+            .map(|d| UiDiscovered {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                platform: d.platform.clone(),
+                addrs: d.addrs.iter().map(|a| a.to_string()).collect(),
+            })
+            .collect();
+        UiState {
+            me: self.me.clone(),
+            auto_send: self.auto_send.load(Ordering::Relaxed),
+            connections,
+            discovered,
+            trusted: self.store.lock().unwrap().trusted(),
+            history: inner.history.iter().cloned().collect(),
+        }
+    }
+
+    pub fn emit(&self) {
+        let _ = self.app.emit("state", self.snapshot());
+    }
+
+    fn log(&self, inner: &mut Inner, direction: &'static str, text: &str, device: &str) {
+        inner.history.push_front(HistoryItem {
+            direction,
+            text: preview(text),
+            device: device.to_string(),
+            ts: now_ms(),
+        });
+        inner.history.truncate(MAX_HISTORY);
+    }
+
+    // ---------- startup ----------
+
+    pub fn start(self: &Arc<Self>) {
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = me.clone().run_server().await {
+                eprintln!("[clipit] server error: {e:#}");
+                let mut inner = me.inner.lock().unwrap();
+                me.log(&mut inner, "info", &format!("Server failed to start on port {PORT}: {e}"), "this device");
+                drop(inner);
+                me.emit();
+            }
+        });
+
+        if let Err(e) = self.start_mdns() {
+            eprintln!("[clipit] mDNS error: {e:#}");
+        }
+
+        // Retry discovered-but-unconnected peers every 5 s.
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(5));
+            loop {
+                tick.tick().await;
+                let ids: Vec<String> = me.inner.lock().unwrap().discovered.values().map(|d| d.id.clone()).collect();
+                for id in ids {
+                    me.maybe_connect(&id);
+                }
+            }
+        });
+    }
+
+    async fn run_server(self: Arc<Self>) -> anyhow::Result<()> {
+        let listener = TcpListener::bind(("0.0.0.0", PORT)).await?;
+        loop {
+            let (stream, addr) = listener.accept().await?;
+            let me = self.clone();
+            tauri::async_runtime::spawn(async move {
+                match tokio_tungstenite::accept_async(stream).await {
+                    Ok(ws) => me.run_conn(ws, false, addr.ip().to_string()).await,
+                    Err(e) => eprintln!("[clipit] ws accept from {addr} failed: {e}"),
+                }
+            });
+        }
+    }
+
+    fn start_mdns(self: &Arc<Self>) -> anyhow::Result<()> {
+        let mdns = ServiceDaemon::new()?;
+        let short = &self.me.id[..8];
+        let instance = format!("{}-{}", self.me.name.replace('.', "-"), short);
+        let host = format!("clipit-{short}.local.");
+        let props = [
+            ("id", self.me.id.as_str()),
+            ("name", self.me.name.as_str()),
+            ("platform", PLATFORM),
+        ];
+        let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", PORT, &props[..])?.enable_addr_auto();
+        mdns.register(info)?;
+        let events = mdns.browse(SERVICE_TYPE)?;
+
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let _daemon = mdns; // keep the daemon alive for the app's lifetime
+            while let Ok(event) = events.recv_async().await {
+                match event {
+                    ServiceEvent::ServiceResolved(info) => {
+                        let id = info.get_property_val_str("id").unwrap_or_default().to_string();
+                        if id.is_empty() || id == me.me.id {
+                            continue;
+                        }
+                        let mut addrs: Vec<IpAddr> = info.get_addresses().iter().cloned().collect();
+                        addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
+                        let d = Discovered {
+                            id: id.clone(),
+                            name: info.get_property_val_str("name").unwrap_or("Unknown").to_string(),
+                            platform: info.get_property_val_str("platform").unwrap_or("?").to_string(),
+                            addrs,
+                        };
+                        me.inner.lock().unwrap().discovered.insert(info.get_fullname().to_string(), d);
+                        me.emit();
+                        me.maybe_connect(&id);
+                    }
+                    ServiceEvent::ServiceRemoved(_, fullname) => {
+                        me.inner.lock().unwrap().discovered.remove(&fullname);
+                        me.emit();
+                    }
+                    _ => {}
+                }
+            }
+        });
+        Ok(())
+    }
+
+    // ---------- connections ----------
+
+    fn maybe_connect(self: &Arc<Self>, peer_id: &str) {
+        let addrs = {
+            let mut inner = self.inner.lock().unwrap();
+            let already = inner.connecting.contains(peer_id)
+                || inner.conns.values().any(|c| c.peer.as_ref().is_some_and(|p| p.id == peer_id));
+            if already {
+                return;
+            }
+            let Some(d) = inner.discovered.values().find(|d| d.id == peer_id) else { return };
+            let addrs = d.addrs.clone();
+            inner.connecting.insert(peer_id.to_string());
+            addrs
+        };
+
+        let me = self.clone();
+        let peer_id = peer_id.to_string();
+        tauri::async_runtime::spawn(async move {
+            for ip in addrs {
+                let url = match ip {
+                    IpAddr::V4(v4) => format!("ws://{v4}:{PORT}/"),
+                    IpAddr::V6(v6) => format!("ws://[{v6}]:{PORT}/"),
+                };
+                let attempt = tokio::time::timeout(Duration::from_secs(4), tokio_tungstenite::connect_async(url)).await;
+                if let Ok(Ok((ws, _))) = attempt {
+                    me.clone().run_conn(ws, true, ip.to_string()).await;
+                    break;
+                }
+            }
+            me.inner.lock().unwrap().connecting.remove(&peer_id);
+        });
+    }
+
+    async fn run_conn<S>(self: Arc<Self>, ws: WebSocketStream<S>, initiator: bool, addr: String)
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let (mut sink, mut stream) = ws.split();
+        let (tx, mut rx) = mpsc::unbounded_channel::<WsMsg>();
+
+        let conn_id = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.next_id += 1;
+            let id = inner.next_id;
+            inner.conns.insert(
+                id,
+                Conn {
+                    tx: tx.clone(),
+                    initiator,
+                    addr,
+                    peer: None,
+                    key: None,
+                    code: None,
+                    local_trust: false,
+                    remote_accept: false,
+                },
+            );
+            id
+        };
+        self.emit();
+
+        let writer = tokio::spawn(async move {
+            while let Some(m) = rx.recv().await {
+                let is_close = matches!(m, WsMsg::Close(_));
+                if sink.send(m).await.is_err() || is_close {
+                    break;
+                }
+            }
+            let _ = sink.close().await;
+        });
+
+        let hello = Msg::Hello {
+            v: PROTOCOL_VERSION,
+            id: self.me.id.clone(),
+            name: self.me.name.clone(),
+            platform: PLATFORM.into(),
+            pub_key: self.my_pub.clone(),
+        };
+        let _ = tx.send(WsMsg::Text(serde_json::to_string(&hello).unwrap()));
+
+        while let Some(frame) = stream.next().await {
+            match frame {
+                Ok(WsMsg::Text(text)) => {
+                    if let Ok(msg) = serde_json::from_str::<Msg>(&text) {
+                        if !self.handle(conn_id, msg) {
+                            break;
+                        }
+                    }
+                }
+                Ok(WsMsg::Close(_)) | Err(_) => break,
+                _ => {}
+            }
+            if !self.inner.lock().unwrap().conns.contains_key(&conn_id) {
+                break; // closed locally (dedupe / reject / forget)
+            }
+        }
+
+        self.inner.lock().unwrap().conns.remove(&conn_id);
+        // give the writer a moment to flush a close frame
+        let _ = tokio::time::timeout(Duration::from_millis(300), writer).await;
+        self.emit();
+    }
+
+    /// Returns false when the connection should be dropped.
+    fn handle(&self, conn_id: u64, msg: Msg) -> bool {
+        match msg {
+            Msg::Hello { id, name, platform, pub_key, .. } => {
+                if id == self.me.id {
+                    return false;
+                }
+                let Ok(key) = crypto::derive_key(&self.identity, &self.me.id, &id, &pub_key) else { return false };
+                let code = crypto::pairing_code(&self.me.id, &self.my_pub, &id, &pub_key).ok();
+                let trusted = self.store.lock().unwrap().is_trusted(&id, &pub_key);
+
+                let mut inner = self.inner.lock().unwrap();
+                let Some(this_initiator) = inner.conns.get(&conn_id).map(|c| c.initiator) else { return false };
+
+                // Duplicate-connection rule: keep the one dialed by the smaller id.
+                let dupes: Vec<u64> = inner
+                    .conns
+                    .iter()
+                    .filter(|(cid, c)| **cid != conn_id && c.peer.as_ref().is_some_and(|p| p.id == id))
+                    .map(|(cid, _)| *cid)
+                    .collect();
+                if !dupes.is_empty() {
+                    let keep_mine = self.me.id < id;
+                    if this_initiator != keep_mine {
+                        inner.conns.remove(&conn_id);
+                        return false;
+                    }
+                    for d in dupes {
+                        if let Some(c) = inner.conns.remove(&d) {
+                            c.close();
+                        }
+                    }
+                }
+
+                let c = inner.conns.get_mut(&conn_id).unwrap();
+                c.peer = Some(PeerHello { id, name: name.clone(), platform, pub_key });
+                c.key = Some(key);
+                c.code = code;
+                c.local_trust = trusted;
+                if trusted {
+                    c.send(&Msg::PairAccept);
+                } else {
+                    self.log(&mut inner, "info", "Pairing request — compare the code and accept", &name);
+                }
+                drop(inner);
+                self.emit();
+                true
+            }
+            Msg::PairAccept => {
+                let mut inner = self.inner.lock().unwrap();
+                let mut connected_name = None;
+                if let Some(c) = inner.conns.get_mut(&conn_id) {
+                    c.remote_accept = true;
+                    if c.local_trust {
+                        connected_name = c.peer.as_ref().map(|p| p.name.clone());
+                    }
+                }
+                if let Some(n) = connected_name {
+                    self.log(&mut inner, "info", "Connected", &n);
+                }
+                drop(inner);
+                self.emit();
+                true
+            }
+            Msg::PairReject => false,
+            Msg::Clip { nonce, ct } => {
+                let mut inner = self.inner.lock().unwrap();
+                let Some(c) = inner.conns.get(&conn_id) else { return false };
+                if !c.local_trust {
+                    return true;
+                }
+                let (Some(key), Some(peer)) = (c.key, c.peer.as_ref()) else { return true };
+                let device = peer.name.clone();
+                let Ok(plain) = crypto::open(&key, &nonce, &ct) else { return true };
+                let Ok(payload) = serde_json::from_slice::<ClipPayload>(&plain) else { return true };
+                if inner.seen_clips.contains(&payload.id) {
+                    return true;
+                }
+                inner.seen_clips.push_back(payload.id.clone());
+                if inner.seen_clips.len() > 200 {
+                    inner.seen_clips.pop_front();
+                }
+                self.log(&mut inner, "in", &payload.text, &device);
+                drop(inner);
+                let _ = self.clip_tx.send(ClipCmd::Set(payload.text));
+                self.emit();
+                true
+            }
+        }
+    }
+
+    // ---------- actions ----------
+
+    /// Encrypts and sends `text` to every ready peer.
+    pub fn broadcast(&self, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        let payload = ClipPayload { id: uuid::Uuid::new_v4().to_string(), text: text.clone(), ts: now_ms() };
+        let Ok(plain) = serde_json::to_vec(&payload) else { return };
+
+        let mut inner = self.inner.lock().unwrap();
+        inner.seen_clips.push_back(payload.id);
+        let mut sent_to = vec![];
+        for c in inner.conns.values() {
+            if c.status() != "ready" {
+                continue;
+            }
+            if let (Some(key), Some(peer)) = (c.key, &c.peer) {
+                if let Ok((nonce, ct)) = crypto::seal(&key, &plain) {
+                    c.send(&Msg::Clip { nonce, ct });
+                    sent_to.push(peer.name.clone());
+                }
+            }
+        }
+        if !sent_to.is_empty() {
+            let to = sent_to.join(", ");
+            self.log(&mut inner, "out", &text, &to);
+        }
+        drop(inner);
+        self.emit();
+    }
+
+    pub fn accept_pair(&self, conn_id: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(c) = inner.conns.get_mut(&conn_id) else { return };
+        let Some(p) = &c.peer else { return };
+        let trusted = TrustedPeer {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            platform: p.platform.clone(),
+            pub_key: p.pub_key.clone(),
+        };
+        c.local_trust = true;
+        c.send(&Msg::PairAccept);
+        let ready_name = if c.remote_accept { Some(p.name.clone()) } else { None };
+        self.store.lock().unwrap().add_trusted(trusted);
+        if let Some(n) = ready_name {
+            self.log(&mut inner, "info", "Paired and connected", &n);
+        }
+        drop(inner);
+        self.emit();
+    }
+
+    pub fn reject_pair(&self, conn_id: u64) {
+        if let Some(c) = self.inner.lock().unwrap().conns.remove(&conn_id) {
+            c.send(&Msg::PairReject);
+            c.close();
+        }
+        self.emit();
+    }
+
+    pub fn forget_device(&self, peer_id: &str) {
+        self.store.lock().unwrap().remove_trusted(peer_id);
+        let mut inner = self.inner.lock().unwrap();
+        let ids: Vec<u64> = inner
+            .conns
+            .iter()
+            .filter(|(_, c)| c.peer.as_ref().is_some_and(|p| p.id == peer_id))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            if let Some(c) = inner.conns.remove(&id) {
+                c.close();
+            }
+        }
+        drop(inner);
+        self.emit();
+    }
+
+    pub fn request_send_now(&self) {
+        let _ = self.clip_tx.send(ClipCmd::SendNow);
+    }
+}

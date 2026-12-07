@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clip It</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Clip It</h1>
+      <p class="muted" id="me">Starting…</p>
+    </div>
+    <label class="switch" title="Send automatically whenever you copy">
+      <input type="checkbox" id="auto" checked />
+      <span>Auto-send</span>
+    </label>
+  </header>
+
+  <button id="send" class="primary">Send clipboard now</button>
+
+  <section>
+    <h2>Connections</h2>
+    <div id="connections" class="list"></div>
+  </section>
+
+  <section>
+    <h2>Nearby (same Wi-Fi)</h2>
+    <div id="discovered" class="list"></div>
+  </section>
+
+  <section>
+    <h2>Paired devices</h2>
+    <div id="trusted" class="list"></div>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <div id="history" class="list"></div>
+  </section>
+
+  <script src="main.js"></script>
+</body>
+</html>

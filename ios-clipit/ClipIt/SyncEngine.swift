@@ -1,0 +1,367 @@
+import CryptoKit
+import Foundation
+import Network
+import UIKit
+
+enum ConnStatus {
+    case handshaking, needsApproval, waitingForPeer, ready
+
+    var label: String {
+        switch self {
+        case .handshaking: return "Connecting…"
+        case .needsApproval: return "Confirm code"
+        case .waitingForPeer: return "Waiting for other device"
+        case .ready: return "Connected"
+        }
+    }
+}
+
+struct UiConn: Identifiable {
+    let id: UUID
+    let addr: String
+    let peerId: String?
+    let name: String?
+    let platform: String?
+    let status: ConnStatus
+    let code: String?
+}
+
+struct DiscoveredPeer: Identifiable {
+    let id: String // Bonjour service name
+    let peerId: String
+    let name: String
+    let platform: String
+    let endpoint: NWEndpoint
+}
+
+struct HistoryItem: Identifiable {
+    let id = UUID()
+    let direction: String // "in" | "out" | "info"
+    let text: String
+    let device: String
+    let date: Date
+}
+
+/// LAN sync engine: a WebSocket listener advertised over Bonjour, a Bonjour browser,
+/// outgoing WebSocket connections, pairing and encrypted clip exchange.
+///
+/// Everything runs on the main queue (traffic is tiny), so no locking is needed.
+/// iOS suspends the app in the background, so the app calls `start()` when it
+/// becomes active and `stop()` when it goes to the background.
+final class SyncEngine: ObservableObject {
+    @Published private(set) var connections: [UiConn] = []
+    @Published private(set) var discovered: [DiscoveredPeer] = []
+    @Published private(set) var trusted: [TrustedPeer] = []
+    @Published private(set) var history: [HistoryItem] = []
+    @Published private(set) var running = false
+
+    let store = Store()
+
+    private final class Conn {
+        let uid = UUID()
+        let nw: NWConnection
+        let initiator: Bool
+        var peerId: String?
+        var peerName: String?
+        var peerPlatform: String?
+        var peerPub: String?
+        var key: SymmetricKey?
+        var code: String?
+        var localTrust = false
+        var remoteAccept = false
+
+        init(nw: NWConnection, initiator: Bool) {
+            self.nw = nw
+            self.initiator = initiator
+        }
+
+        var status: ConnStatus {
+            if peerId == nil { return .handshaking }
+            if !localTrust { return .needsApproval }
+            if !remoteAccept { return .waitingForPeer }
+            return .ready
+        }
+    }
+
+    private var listener: NWListener?
+    private var browser: NWBrowser?
+    private var retryTimer: Timer?
+    private var conns: [ObjectIdentifier: Conn] = [:]
+    private var pending: [ObjectIdentifier: NWConnection] = [:] // keeps not-yet-ready connections alive
+    private var connecting: Set<String> = []
+    private var seenClips: [String] = []
+
+    init() {
+        trusted = store.trusted
+    }
+
+    // MARK: - Lifecycle
+
+    func start() {
+        guard listener == nil else { return }
+        do {
+            let l = try NWListener(using: Self.wsParameters(), on: NWEndpoint.Port(rawValue: ClipItConfig.port)!)
+            var txt = NWTXTRecord()
+            txt["id"] = store.id
+            txt["name"] = store.name
+            txt["platform"] = ClipItConfig.platform
+            let instance = "\(store.name.replacingOccurrences(of: ".", with: "-"))-\(store.id.prefix(8))"
+            l.service = NWListener.Service(name: instance, type: ClipItConfig.serviceType, domain: nil, txtRecord: txt)
+            l.newConnectionHandler = { [weak self] nw in self?.attach(nw, initiator: false, peerIdHint: nil) }
+            l.stateUpdateHandler = { [weak self] state in
+                if case let .failed(error) = state {
+                    self?.log("info", "Listener failed: \(error.localizedDescription)", "this device")
+                }
+            }
+            l.start(queue: .main)
+            listener = l
+        } catch {
+            log("info", "Could not start listener: \(error.localizedDescription)", "this device")
+        }
+
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: ClipItConfig.serviceType, domain: nil), using: NWParameters())
+        b.browseResultsChangedHandler = { [weak self] results, _ in self?.updateDiscovered(results) }
+        b.start(queue: .main)
+        browser = b
+
+        retryTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.retryConnects()
+        }
+        running = true
+        refresh()
+    }
+
+    func stop() {
+        retryTimer?.invalidate(); retryTimer = nil
+        browser?.cancel(); browser = nil
+        listener?.cancel(); listener = nil
+        conns.values.forEach { $0.nw.cancel() }
+        conns.removeAll()
+        pending.values.forEach { $0.cancel() }
+        pending.removeAll()
+        connecting.removeAll()
+        discovered = []
+        running = false
+        refresh()
+    }
+
+    private static func wsParameters() -> NWParameters {
+        let params = NWParameters.tcp
+        let ws = NWProtocolWebSocket.Options()
+        ws.autoReplyPing = true
+        params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
+        params.allowLocalEndpointReuse = true
+        params.includePeerToPeer = false
+        return params
+    }
+
+    // MARK: - Discovery
+
+    private func updateDiscovered(_ results: Set<NWBrowser.Result>) {
+        var list: [DiscoveredPeer] = []
+        for r in results {
+            guard case let .service(name, _, _, _) = r.endpoint,
+                  case let .bonjour(txt) = r.metadata,
+                  let peerId = txt["id"], peerId != store.id else { continue }
+            list.append(DiscoveredPeer(id: name, peerId: peerId, name: txt["name"] ?? name, platform: txt["platform"] ?? "?", endpoint: r.endpoint))
+        }
+        discovered = list.sorted { $0.name < $1.name }
+        retryConnects()
+    }
+
+    private func retryConnects() {
+        for d in discovered {
+            let alreadyConnected = conns.values.contains { $0.peerId == d.peerId }
+            if alreadyConnected || connecting.contains(d.peerId) { continue }
+            connecting.insert(d.peerId)
+            attach(NWConnection(to: d.endpoint, using: Self.wsParameters()), initiator: true, peerIdHint: d.peerId)
+        }
+    }
+
+    // MARK: - Connections
+
+    private func attach(_ nw: NWConnection, initiator: Bool, peerIdHint: String?) {
+        let key = ObjectIdentifier(nw)
+        pending[key] = nw
+        nw.stateUpdateHandler = { [weak self, weak nw] state in
+            guard let self, let nw else { return }
+            switch state {
+            case .ready:
+                self.pending.removeValue(forKey: key)
+                if let hint = peerIdHint { self.connecting.remove(hint) }
+                let conn = Conn(nw: nw, initiator: initiator)
+                self.conns[key] = conn
+                self.send(.hello(id: self.store.id, name: self.store.name, platform: ClipItConfig.platform, pub: self.store.publicB64), on: conn)
+                self.receive(nw)
+                self.refresh()
+            case .failed, .cancelled:
+                self.pending.removeValue(forKey: key)
+                if let hint = peerIdHint { self.connecting.remove(hint) }
+                if self.conns.removeValue(forKey: key) != nil { self.refresh() }
+            case .waiting:
+                // e.g. connection refused: give up now, the retry timer will try again
+                nw.cancel()
+            default:
+                break
+            }
+        }
+        nw.start(queue: .main)
+    }
+
+    private func receive(_ nw: NWConnection) {
+        nw.receiveMessage { [weak self, weak nw] data, context, _, error in
+            guard let self, let nw else { return }
+            let meta = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            if meta?.opcode == .close || error != nil {
+                nw.cancel()
+                return
+            }
+            if meta?.opcode == .text, let data, let msg = Msg.parse(data) {
+                self.handle(msg, from: ObjectIdentifier(nw))
+            }
+            if self.conns[ObjectIdentifier(nw)] != nil { self.receive(nw) }
+        }
+    }
+
+    private func send(_ msg: Msg, on conn: Conn) {
+        let meta = NWProtocolWebSocket.Metadata(opcode: .text)
+        let context = NWConnection.ContentContext(identifier: "clipit", metadata: [meta])
+        conn.nw.send(content: msg.json(), contentContext: context, isComplete: true, completion: .contentProcessed { _ in })
+    }
+
+    private func close(_ key: ObjectIdentifier) {
+        if let c = conns.removeValue(forKey: key) { c.nw.cancel() }
+    }
+
+    // MARK: - Protocol
+
+    private func handle(_ msg: Msg, from key: ObjectIdentifier) {
+        guard let conn = conns[key] else { return }
+        switch msg {
+        case let .hello(id, name, platform, pub):
+            guard id != store.id,
+                  let sessionKey = try? Crypto.deriveKey(myPrivate: store.privateKey, myId: store.id, peerId: id, peerPubB64: pub)
+            else { close(key); refresh(); return }
+
+            // Duplicate-connection rule: keep the connection dialed by the smaller id.
+            let dupes = conns.filter { $0.key != key && $0.value.peerId == id }
+            if !dupes.isEmpty {
+                let keepMine = store.id < id
+                if conn.initiator != keepMine {
+                    close(key); refresh(); return
+                }
+                dupes.keys.forEach { close($0) }
+            }
+
+            conn.peerId = id
+            conn.peerName = name
+            conn.peerPlatform = platform
+            conn.peerPub = pub
+            conn.key = sessionKey
+            conn.code = Crypto.pairingCode(myId: store.id, myPubB64: store.publicB64, peerId: id, peerPubB64: pub)
+            conn.localTrust = store.isTrusted(id: id, pub: pub)
+            if conn.localTrust {
+                send(.pairAccept, on: conn)
+            } else {
+                log("info", "Pairing request — compare the code and accept", name)
+            }
+
+        case .pairAccept:
+            conn.remoteAccept = true
+            if conn.localTrust { log("info", "Connected", conn.peerName ?? "?") }
+
+        case .pairReject:
+            close(key)
+
+        case let .clip(nonce, ct):
+            guard conn.localTrust, let k = conn.key,
+                  let plain = try? Crypto.open(key: k, nonceB64: nonce, ctB64: ct),
+                  let payload = try? JSONDecoder().decode(ClipPayload.self, from: plain),
+                  !seenClips.contains(payload.id) else { return }
+            remember(payload.id)
+            UIPasteboard.general.string = payload.text
+            log("in", payload.text, conn.peerName ?? "?")
+        }
+        refresh()
+    }
+
+    // MARK: - Actions
+
+    /// Encrypts and sends `text` to every ready peer; returns how many it went to.
+    @discardableResult
+    func broadcast(_ text: String) -> Int {
+        guard !text.isEmpty else { return 0 }
+        let payload = ClipPayload(id: UUID().uuidString.lowercased(), text: text, ts: Int64(Date().timeIntervalSince1970 * 1000))
+        guard let plain = try? JSONEncoder().encode(payload) else { return 0 }
+        remember(payload.id)
+        let targets = conns.values.filter { $0.status == .ready }
+        for c in targets {
+            guard let k = c.key, let sealed = try? Crypto.seal(key: k, plaintext: plain) else { continue }
+            send(.clip(nonce: sealed.0, ct: sealed.1), on: c)
+        }
+        if !targets.isEmpty {
+            log("out", text, targets.compactMap(\.peerName).joined(separator: ", "))
+        }
+        refresh()
+        return targets.count
+    }
+
+    func accept(_ uid: UUID) {
+        guard let conn = conns.values.first(where: { $0.uid == uid }),
+              let id = conn.peerId, let pub = conn.peerPub else { return }
+        store.addTrusted(TrustedPeer(id: id, name: conn.peerName ?? "?", platform: conn.peerPlatform ?? "?", pub: pub))
+        conn.localTrust = true
+        send(.pairAccept, on: conn)
+        if conn.remoteAccept { log("info", "Paired and connected", conn.peerName ?? "?") }
+        refresh()
+    }
+
+    func reject(_ uid: UUID) {
+        guard let entry = conns.first(where: { $0.value.uid == uid }) else { return }
+        let key = entry.key
+        send(.pairReject, on: entry.value)
+        // let the reject frame go out before closing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.close(key)
+            self?.refresh()
+        }
+    }
+
+    func forget(_ peerId: String) {
+        store.removeTrusted(id: peerId)
+        conns.filter { $0.value.peerId == peerId }.keys.forEach { close($0) }
+        refresh()
+    }
+
+    var readyCount: Int { conns.values.filter { $0.status == .ready }.count }
+
+    // MARK: - State
+
+    private func remember(_ clipId: String) {
+        seenClips.append(clipId)
+        if seenClips.count > 200 { seenClips.removeFirst(seenClips.count - 200) }
+    }
+
+    private func log(_ direction: String, _ text: String, _ device: String) {
+        let preview = text.count > 200 ? String(text.prefix(200)) + "…" : text
+        history.insert(HistoryItem(direction: direction, text: preview, device: device, date: Date()), at: 0)
+        if history.count > 30 { history.removeLast(history.count - 30) }
+    }
+
+    private func refresh() {
+        connections = conns.values
+            .map { c in
+                UiConn(
+                    id: c.uid,
+                    addr: c.nw.endpoint.debugDescription,
+                    peerId: c.peerId,
+                    name: c.peerName,
+                    platform: c.peerPlatform,
+                    status: c.status,
+                    code: c.localTrust ? nil : c.code
+                )
+            }
+            .sorted { ($0.name ?? "") < ($1.name ?? "") }
+        trusted = store.trusted
+    }
+}

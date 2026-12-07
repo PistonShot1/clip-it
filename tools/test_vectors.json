@@ -1,0 +1,14 @@
+{
+  "a_id": "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "b_id": "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "a_priv_hex": "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
+  "b_priv_hex": "0f56db78ca460b055c500064824bed999a25aaf48ebb519ac201537b85479813",
+  "a_pub": "BGD+1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p+2eQP+EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk=",
+  "b_pub": "BOJm3f3BJmjbMNTKPo93SUMsQWBE8tK4wQvz1AEq7/qKv6hkBKLp/+Z9R8WH73qXp/RWuGO00Cz8aSiXOrWxyzk=",
+  "shared_hex": "90223373f75e989ab8965d8cc88f01ceb4c622875861771da7bf1a0faccae374",
+  "key_hex": "6ed41c176ac8601354432d50b000327f761213401b1e3c5629fbcda7c08c7285",
+  "code": "409611",
+  "nonce_b64": "AAECAwQFBgcICQoL",
+  "ct_b64": "mlaXO+G9MMkF+4C+Cp5MEYFwrQl+0/75Wwu0F73NlGQLHRhPCd5k3m4edg5Uhm4v+7M4Yw1Xk4kuIrNpYhLMbcrQCmwfONFtnyIAi9d1",
+  "plaintext": "{\"id\":\"clip-1\",\"text\":\"hello from clip it\",\"ts\":1765080000000}"
+}

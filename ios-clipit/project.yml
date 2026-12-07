@@ -1,0 +1,50 @@
+# Generate the Xcode project with:  brew install xcodegen && xcodegen
+name: ClipIt
+options:
+  bundleIdPrefix: com.nandaprian
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  ClipIt:
+    type: application
+    platform: iOS
+    sources: [ClipIt]
+    info:
+      path: ClipIt/Info.plist
+      properties:
+        CFBundleDisplayName: Clip It
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Required for Bonjour + local connections (iOS 14+ Local Network privacy)
+        NSLocalNetworkUsageDescription: Clip It finds your other devices on this Wi-Fi to sync your clipboard.
+        NSBonjourServices: [_clipit._tcp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nandaprian.clipit
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        # DEVELOPMENT_TEAM: ABCDE12345   # or pick your team in Xcode → Signing & Capabilities
+  ClipItTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [ClipItTests]
+    dependencies:
+      - target: ClipIt
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ClipIt:
+    build:
+      targets:
+        ClipIt: all
+        ClipItTests: [test]
+    test:
+      targets: [ClipItTests]
