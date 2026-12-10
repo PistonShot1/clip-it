@@ -1,0 +1,12 @@
+{
+  "me": { "name": "MacBook Pro", "id": "3f9a21c4-7d1e-4b8a-9c55-0e6f2a1b9d70", "port": 47823, "platform": "macos" },
+  "autoSend": true,
+  "connections": [
+    { "connId": 3, "name": "iPhone 17", "platform": "ios", "addr": "192.168.1.24", "status": "needs_approval", "code": "482913" }
+  ],
+  "discovered": [
+    { "id": "a1", "name": "iPhone 17", "platform": "ios", "addrs": ["192.168.1.24"] }
+  ],
+  "trusted": [],
+  "history": []
+}

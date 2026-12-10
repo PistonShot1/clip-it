@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.nandaprian.clipit"
+    namespace = "co.quantyr.clipit"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.nandaprian.clipit"
+        applicationId = "co.quantyr.clipit"
         minSdk = 26
         targetSdk = 35
         // CI passes -PversionName=1.2.3 -PversionCode=N from the release tag

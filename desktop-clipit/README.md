@@ -58,6 +58,12 @@ cargo tauri build
 Output goes to `src-tauri/target/release/bundle/` (`.dmg`/`.app` on macOS,
 `.msi`/`.exe` on Windows, `.deb`/`.AppImage` on Linux).
 
+## Shipping on macOS (Developer ID DMG / Mac App Store)
+
+See **[MACOS_RELEASE.md](MACOS_RELEASE.md)**: signing, notarization, the App Store `.pkg`
+for Transporter, and the GitHub secrets the release workflow uses. Bundle ID:
+`co.quantyr.clipit`.
+
 ## Tests
 
 ```bash
@@ -77,8 +83,8 @@ Includes the cross-platform crypto test vectors from `../tools/test_vectors.py`
    Turn off **Auto-send** if you'd rather send manually with **Send clipboard now**.
 
 Pairing is remembered (stored in the app data dir, e.g.
-`~/Library/Application Support/com.nandaprian.clipit/clipit.json` on macOS,
-`%APPDATA%\com.nandaprian.clipit\clipit.json` on Windows). **Forget** removes a device.
+`~/Library/Application Support/co.quantyr.clipit/clipit.json` on macOS,
+`%APPDATA%\co.quantyr.clipit\clipit.json` on Windows). **Forget** removes a device.
 
 ## Troubleshooting
 

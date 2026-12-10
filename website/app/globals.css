@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* The app's own tokens (desktop-clipit/ui/style.css); dark follows the OS, like the app. */
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f5;
+  --text: #1f1f1d;
+  --border: #e3e1da;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a;
+    --text: #ecebe6;
+    --border: #3a3a37;
+  }
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  border-color: var(--border);
+}
+
+::selection {
+  background: rgba(83, 74, 183, 0.22);
+}

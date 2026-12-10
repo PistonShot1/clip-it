@@ -1,0 +1,403 @@
+import Link from "next/link";
+import { DesktopAppMock, PhoneAppMock } from "./_components/app-mock";
+import { Eyebrow, Section, containerClass, sectionLeadClass } from "./_components/container";
+import { FaqList, type FaqItem } from "./_components/faq";
+import { PhoneFrame, ShotImage, WindowFrame } from "./_components/frames";
+import { PlatformPills, PlatformTiles } from "./_components/platforms";
+import { AgreeLine, Code, SiteFooter, SiteHeader } from "./_components/site-chrome";
+import { firstShot, platforms, screenshotsFor, type Platform } from "./_lib/media";
+import { releasesUrl, siteName, supportEmail } from "./_lib/site";
+
+/*
+ * Every claim here is checked against the app as it is today (README.md and
+ * PROTOCOL.md in the repo root). Roadmap items stay in the FAQ, marked as such.
+ */
+
+const icon = "h-5 w-5";
+const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
+const features: { title: string; body: string; icon: React.ReactNode }[] = [
+  {
+    title: "Stays on your Wi-Fi",
+    body: "Your devices find each other on the local network and talk directly. Clips never touch the internet, and there is no Clipward server to send them to.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a14.5 14.5 0 0 1 20 0" />
+        <circle cx="12" cy="19.5" r="1" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    title: "End-to-end encrypted",
+    body: "Each pair of devices agrees on its own key (P-256 ECDH), and every clip is sealed with AES-GCM before it leaves the device.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <rect x="4" y="10" width="16" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </svg>
+    ),
+  },
+  {
+    title: "Pair with a 6-digit code",
+    body: "Both screens show the same code. Check it matches, tap Accept, and the two devices trust each other from then on.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <rect x="3" y="6" width="18" height="12" rx="2" />
+        <path d="M7 12h.01M10.5 12h.01M14 12h.01M17.5 12h.01" strokeWidth="2.5" />
+      </svg>
+    ),
+  },
+  {
+    title: "No account to make",
+    body: "Install, pair, done. There is nothing to sign up for, no email to give and no password to forget.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0" />
+        <path d="M3 3l18 18" />
+      </svg>
+    ),
+  },
+  {
+    title: "Automatic on desktop",
+    body: "On macOS and Windows, anything you copy goes to your paired devices on its own. Turn Auto-send off to send only when you press the button.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16v4" />
+      </svg>
+    ),
+  },
+  {
+    title: "One tap on your phone",
+    body: "Android sends from a Quick Settings tile, the notification or the Share menu, and receives in the background. On iPhone, tap Paste.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <rect x="6" y="2" width="12" height="20" rx="2.5" />
+        <path d="M10.5 18h3" />
+      </svg>
+    ),
+  },
+  {
+    title: "Keys in the system vault",
+    body: "Each device's private key lives in the macOS Keychain, Windows Credential Manager, Android Keystore or iOS Keychain.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <circle cx="8" cy="15" r="4" />
+        <path d="M11 12l9-9M17 6l3 3M15 8l2 2" />
+      </svg>
+    ),
+  },
+  {
+    title: "Nothing kept on disk",
+    body: "The Activity list shows your last few clips so you can see what went where. It lives in memory and clears when you quit.",
+    icon: (
+      <svg viewBox="0 0 24 24" className={icon} {...stroke}>
+        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" />
+      </svg>
+    ),
+  },
+];
+
+const steps = [
+  { n: "1", title: "Install on two devices", body: "Put Clipward on any two of your Mac, PC, iPhone or Android phone, on the same Wi-Fi." },
+  { n: "2", title: "Match the code", body: "They find each other within seconds. Check both show the same 6 digits and tap Accept on each." },
+  { n: "3", title: "Copy here, paste there", body: "Copy on one device and it's ready to paste on the other. Pairing is remembered next time." },
+];
+
+const syncRows = [
+  { platform: "macOS & Windows", receive: "Automatic", send: "Automatic when you copy, or the Send button" },
+  { platform: "Android", receive: "Automatic, even in the background", send: "One tap: Quick Settings tile, notification, Share, or in the app" },
+  { platform: "iPhone & iPad", receive: "Automatic while Clipward is open", send: "Tap Paste in the app" },
+];
+
+const faq: FaqItem[] = [
+  {
+    q: "Do my devices need to be on the same network?",
+    a: (
+      <>
+        Yes. Clipward only syncs between devices on the same local network, which is what keeps your clips off the
+        internet. Guest and office Wi-Fi that stop devices seeing each other (client isolation) won&rsquo;t work; a
+        home network or a phone hotspot will.
+      </>
+    ),
+  },
+  {
+    q: "Why do I have to tap on my phone to send?",
+    a: (
+      <>
+        Android and iOS don&rsquo;t let apps read the clipboard in the background, for good privacy reasons. So on a
+        phone, sending takes one tap. Receiving on Android happens on its own; on iPhone, clips arrive while
+        Clipward is open.
+      </>
+    ),
+  },
+  {
+    q: "Can Clipward see what I copy?",
+    a: (
+      <>
+        No. There is no Clipward server and no account. Clips go straight from one of your devices to another,
+        encrypted, and the app doesn&rsquo;t save them to disk. Read the <Link href="/privacy" className="font-medium text-brand hover:underline dark:text-brand-400">Privacy Policy</Link> for the details.
+      </>
+    ),
+  },
+  {
+    q: "Does it sync images or files?",
+    a: <>Text only for now. Images and files are on the roadmap.</>,
+  },
+  {
+    q: "Windows says the installer is from an unknown publisher.",
+    a: (
+      <>
+        The Windows build isn&rsquo;t code-signed yet, so SmartScreen asks first. Choose <Code>More info</Code>, then{" "}
+        <Code>Run anyway</Code>. On Android, allow installs from your browser when the APK asks.
+      </>
+    ),
+  },
+  {
+    q: "Is there a Linux version?",
+    a: (
+      <>
+        Yes, a <Code>.deb</Code> and an <Code>.AppImage</Code> are attached to every{" "}
+        <a href={releasesUrl} className="font-medium text-brand hover:underline dark:text-brand-400" target="_blank" rel="noreferrer">release</a>.
+        Wayland support is still rough, so X11 sessions work best for now.
+      </>
+    ),
+  },
+];
+
+const frameLabel: Record<Platform, string> = { macos: "macOS", windows: "Windows", ios: "iPhone", android: "Android" };
+
+function DeviceShot({ platform, className = "" }: { platform: Platform; className?: string }) {
+  const shot = firstShot(platform);
+  const alt = `${siteName} on ${frameLabel[platform]}`;
+  if (platform === "macos" || platform === "windows") {
+    return (
+      <WindowFrame os={platform} className={className}>
+        {shot ? <ShotImage shot={shot} alt={alt} /> : <DesktopAppMock />}
+      </WindowFrame>
+    );
+  }
+  return (
+    <PhoneFrame os={platform} className={className}>
+      {shot ? <ShotImage shot={shot} alt={alt} /> : <PhoneAppMock os={platform} />}
+    </PhoneFrame>
+  );
+}
+
+export default function HomePage() {
+  const gallery = platforms.map((p) => ({ platform: p, shots: screenshotsFor(p) })).filter((g) => g.shots.length > 0);
+
+  return (
+    <main className="relative min-h-screen overflow-hidden">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] bg-[radial-gradient(55%_60%_at_60%_0%,rgba(83,74,183,0.16),transparent_70%)] dark:bg-[radial-gradient(55%_60%_at_60%_0%,rgba(143,135,230,0.16),transparent_70%)]"
+      />
+
+      <SiteHeader />
+
+      {/* hero */}
+      <section className={`${containerClass} pb-20 pt-10 sm:pt-16`}>
+        <div className="grid gap-14 lg:grid-cols-[1.05fr_1fr] lg:items-center">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-line bg-card/70 px-3 py-1 text-xs font-medium text-mute backdrop-blur dark:border-line-dark dark:bg-card-dark/70 dark:text-mute-dark">
+              <span className="h-1.5 w-1.5 rounded-full bg-ok dark:bg-ok-dark" />
+              Local Wi-Fi only · end-to-end encrypted
+            </span>
+            <h1 className="mt-5 text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
+              Copy here.
+              <br />
+              <span className="text-brand dark:text-brand-400">Paste there.</span>
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-mute dark:text-mute-dark sm:text-lg">
+              {siteName} keeps one clipboard across your Mac, Windows PC, iPhone and Android phone. Your devices
+              talk to each other over your own Wi-Fi, so there&rsquo;s no account, no cloud and nothing to trust but
+              the devices you pair.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                href="#download"
+                className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-900 dark:hover:bg-brand-300"
+              >
+                Download {siteName}
+              </Link>
+              <Link
+                href="#how-it-works"
+                className="rounded-lg border border-line bg-card px-5 py-2.5 text-sm font-semibold transition hover:border-brand/50 dark:border-line-dark dark:bg-card-dark"
+              >
+                How it works
+              </Link>
+            </div>
+            <div className="mt-8">
+              <PlatformPills />
+            </div>
+            <AgreeLine className="mt-4" />
+          </div>
+
+          <div className="relative mx-auto w-full max-w-[520px] sm:pb-16">
+            <DeviceShot platform="macos" className="w-full sm:w-[86%]" />
+            <div className="absolute right-0 top-12 hidden w-[38%] rotate-[3deg] sm:block">
+              <DeviceShot platform="ios" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* features */}
+      <Section id="features">
+        <div className={sectionLeadClass}>
+          <Eyebrow>Features</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">A clipboard that follows you, and nobody else.</h2>
+          <p className="mt-4 text-mute dark:text-mute-dark">
+            Small, quiet and private. {siteName} does one job: whatever you copy on one device is ready to paste on
+            the next.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {features.map((f) => (
+            <div
+              key={f.title}
+              className="rounded-xl border border-line bg-card p-5 transition hover:border-brand/40 dark:border-line-dark dark:bg-card-dark dark:hover:border-brand-400/40"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand/10 text-brand dark:bg-brand-400/15 dark:text-brand-400">{f.icon}</div>
+              <h3 className="mt-4 text-[15px] font-semibold">{f.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-mute dark:text-mute-dark">{f.body}</p>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      {/* how it works */}
+      <Section id="how-it-works">
+        <div className="grid gap-14 lg:grid-cols-2 lg:items-center">
+          <div>
+            <Eyebrow>How it works</Eyebrow>
+            <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Pair once. Then just copy.</h2>
+            <ol className="mt-10 space-y-8">
+              {steps.map((s) => (
+                <li key={s.n} className="flex gap-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-card font-mono text-sm font-semibold text-brand dark:border-line-dark dark:bg-card-dark dark:text-brand-400">
+                    {s.n}
+                  </span>
+                  <div>
+                    <h3 className="font-semibold">{s.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-mute dark:text-mute-dark">{s.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="rounded-2xl border border-line bg-card p-8 dark:border-line-dark dark:bg-card-dark">
+            <p className="text-sm font-semibold text-mute dark:text-mute-dark">Make sure the same code shows on the other device:</p>
+            <div className="mt-6 grid grid-cols-2 gap-4">
+              {["MacBook Pro", "iPhone 17"].map((d) => (
+                <div key={d} className="rounded-xl border border-line bg-paper p-4 text-center dark:border-line-dark dark:bg-paper-dark">
+                  <p className="text-xs text-mute dark:text-mute-dark">{d}</p>
+                  <p className="mt-2 font-mono text-2xl tracking-[0.25em] sm:text-3xl">482913</p>
+                  <span className="mt-3 inline-block rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white dark:bg-brand-400 dark:text-brand-900">Accept</span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-6 text-xs leading-relaxed text-mute dark:text-mute-dark">
+              The code is worked out from both devices&rsquo; public keys, so if anything sat in the middle the two
+              codes wouldn&rsquo;t match.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-20">
+          <h3 className="text-xl font-semibold tracking-tight">What happens on each device</h3>
+          <p className="mt-2 max-w-2xl text-sm text-mute dark:text-mute-dark">
+            Phones ask for a tap to send because Android and iOS don&rsquo;t let any app read the clipboard in the
+            background.
+          </p>
+          <div className="mt-6 overflow-x-auto rounded-xl border border-line bg-card dark:border-line-dark dark:bg-card-dark">
+            <table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="border-b border-line text-xs uppercase tracking-wider text-mute dark:border-line-dark dark:text-mute-dark">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Device</th>
+                  <th className="px-5 py-3 font-semibold">Receiving clips</th>
+                  <th className="px-5 py-3 font-semibold">Sending clips</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line dark:divide-line-dark">
+                {syncRows.map((r) => (
+                  <tr key={r.platform}>
+                    <td className="px-5 py-3.5 font-semibold">{r.platform}</td>
+                    <td className="px-5 py-3.5 text-mute dark:text-mute-dark">{r.receive}</td>
+                    <td className="px-5 py-3.5 text-mute dark:text-mute-dark">{r.send}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Section>
+
+      {/* screenshots: only once scripts/screenshots has written some */}
+      {gallery.length > 0 && (
+        <Section id="screenshots">
+          <Eyebrow>Screenshots</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">On every screen you use.</h2>
+          <div className="mt-10 space-y-12">
+            {gallery.map(({ platform, shots }) => (
+              <div key={platform}>
+                <p className="text-sm font-semibold text-mute dark:text-mute-dark">{frameLabel[platform]}</p>
+                <div className="mt-4 flex items-start gap-6 overflow-x-auto pb-4">
+                  {shots.map((s) =>
+                    platform === "ios" || platform === "android" ? (
+                      <PhoneFrame key={s.light} os={platform} className="w-[240px] shrink-0">
+                        <ShotImage shot={s} alt={`${siteName} on ${frameLabel[platform]}: ${s.name}`} />
+                      </PhoneFrame>
+                    ) : (
+                      <WindowFrame key={s.light} os={platform} className="w-[380px] shrink-0">
+                        <ShotImage shot={s} alt={`${siteName} on ${frameLabel[platform]}: ${s.name}`} />
+                      </WindowFrame>
+                    ),
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {/* download */}
+      <Section id="download">
+        <div className="rounded-2xl border border-line bg-gradient-to-br from-brand/10 via-card to-card p-8 dark:border-line-dark dark:from-brand-400/10 dark:via-card-dark dark:to-card-dark sm:p-12">
+          <Eyebrow>Download</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get {siteName} on two devices.</h2>
+          <p className="mt-4 max-w-xl text-mute dark:text-mute-dark">
+            Install it on any pair, connect them to the same Wi-Fi, and match the code. Add more devices the same way.
+          </p>
+          <div className="mt-8">
+            <PlatformTiles />
+          </div>
+          <AgreeLine className="mt-6" />
+        </div>
+      </Section>
+
+      {/* faq */}
+      <Section id="faq">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-16">
+          <div>
+            <Eyebrow>FAQ</Eyebrow>
+            <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Questions</h2>
+            <p className="mt-4 text-mute dark:text-mute-dark">
+              Stuck? See the <Link href="/support" className="font-medium text-brand hover:underline dark:text-brand-400">support page</Link> or
+              write to{" "}
+              <a href={`mailto:${supportEmail}`} className="font-medium text-brand hover:underline dark:text-brand-400">
+                {supportEmail}
+              </a>
+              .
+            </p>
+          </div>
+          <FaqList items={faq} />
+        </div>
+      </Section>
+
+      <SiteFooter />
+    </main>
+  );
+}

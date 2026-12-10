@@ -40,7 +40,7 @@ In Xcode:
 
 1. Select the **ClipIt** target → **Signing & Capabilities** → pick your **Team**.
    A free Apple ID works for running on your own device. If the bundle id is taken,
-   change `com.nandaprian.clipit` to something unique.
+   change `co.quantyr.clipit` to something unique.
 2. Choose your iPhone as the run destination → **Run ▶**.
 3. On first launch iOS asks: *"Clip It would like to find and connect to devices on your
    local network"*. Tap **Allow**. If you tapped Don't Allow, turn it back on in

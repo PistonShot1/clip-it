@@ -1,7 +1,7 @@
 # Generate the Xcode project with:  brew install xcodegen && xcodegen
 name: ClipIt
 options:
-  bundleIdPrefix: com.nandaprian
+  bundleIdPrefix: co.quantyr
   deploymentTarget:
     iOS: "16.0"
 settings:
@@ -25,9 +25,11 @@ targets:
         # Required for Bonjour + local connections (iOS 14+ Local Network privacy)
         NSLocalNetworkUsageDescription: Clip It finds your other devices on this Wi-Fi to sync your clipboard.
         NSBonjourServices: [_clipit._tcp]
+        # Standard crypto (AES-GCM/ECDH); answer export compliance in App Store Connect.
+        ITSAppUsesNonExemptEncryption: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nandaprian.clipit
+        PRODUCT_BUNDLE_IDENTIFIER: co.quantyr.clipit
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         # DEVELOPMENT_TEAM: ABCDE12345   # or pick your team in Xcode → Signing & Capabilities

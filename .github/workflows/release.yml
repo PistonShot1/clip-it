@@ -3,8 +3,16 @@
 #
 #   git tag r1.0.0 && git push origin r1.0.0
 #
-# Produces: macOS universal .dmg, Windows .exe (NSIS) + .msi, Linux .deb + .AppImage,
-# and an Android debug .apk (installable without signing).
+# Artifacts:
+#   macOS    Clip-It_<v>_macOS_universal.dmg        Developer ID signed (+ notarized if the API key is set)
+#            Clip-It_<v>_<build>_MacAppStore.pkg    for Transporter / App Store Connect (if App Store secrets are set)
+#   iOS      Clip-It_<v>_<build>_iOS.ipa                uploaded to TestFlight (workflow artifact, not attached to the release)
+#   Windows  .exe (NSIS) + .msi
+#   Linux    .deb + .AppImage
+#   Android  clip-it-<tag>-android.apk              debug-signed, installs directly
+#
+# Apple secrets are optional: without them the macOS jobs fall back to an unsigned DMG
+# and skip the App Store package. See desktop-clipit/MACOS_RELEASE.md.
 name: Release
 
 on:
@@ -21,10 +29,11 @@ concurrency:
 
 env:
   TAG: ${{ github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  # Create the release once, up front, so the parallel build jobs below only
-  # upload to it (avoids several jobs racing to create the same release).
+  # Create the release once, up front, so the parallel jobs below only upload to it.
   create-release:
     runs-on: ubuntu-latest
     outputs:
@@ -33,25 +42,17 @@ jobs:
       - id: v
         run: echo "version=${TAG#r}" >> "$GITHUB_OUTPUT" # r1.2.3 -> 1.2.3
       - name: Create release (if it doesn't exist yet)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Clip It $TAG" --generate-notes --verify-tag
 
+  # ---------------------------------------------------------------- Windows / Linux
   desktop:
     needs: create-release
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-latest
-            args: --target universal-apple-darwin
-          - platform: windows-latest
-            args: ""
-          - platform: ubuntu-22.04
-            args: ""
+        platform: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -64,19 +65,12 @@ jobs:
             libayatana-appindicator3-dev libxdo-dev libssl-dev patchelf
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          # both Mac architectures for a universal binary
-          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop-clipit/src-tauri -> target
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      # Prebuilt Tauri CLI binary from npm (much faster than `cargo install tauri-cli`)
       - name: Install Tauri CLI
         run: npm install -g @tauri-apps/cli@^2
 
@@ -91,9 +85,315 @@ jobs:
           releaseName: Clip It ${{ github.ref_name }}
           releaseDraft: false
           prerelease: false
-          # stamp the tag's version into the app (tauri.conf.json keeps 0.1.0 for dev builds)
-          args: ${{ matrix.args }} --config '{"version":"${{ needs.create-release.outputs.version }}"}'
+          args: --config '{"version":"${{ needs.create-release.outputs.version }}"}'
 
+  # ---------------------------------------------------------------- macOS: direct download (DMG)
+  macos-dmg:
+    needs: create-release
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.create-release.outputs.version }}
+      TAURI_CMD: tauri
+      OUT_DIR: ${{ github.workspace }}/dist
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-clipit/src-tauri -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+
+      - name: Import Developer ID certificate
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::APPLE_DEVELOPER_ID_P12 not set — building an UNSIGNED DMG"
+            echo "ALLOW_UNSIGNED=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/signing.keychain-db"; KC_PASS="$(openssl rand -hex 24)"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+          security import "$RUNNER_TEMP/devid.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/devid.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC"
+
+      - name: App Store Connect API key (enables notarization)
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -z "$KEY_P8" ] || [ -z "$KEY_ID" ] || [ -z "$ISSUER" ]; then
+            echo "::notice::No App Store Connect API key — the DMG will be signed but not notarized"
+            exit 0
+          fi
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
+          printf '%s\n' "$KEY_P8" > "$KEY_PATH"
+          {
+            echo "APPLE_API_KEY=$KEY_ID"
+            echo "APPLE_API_ISSUER=$ISSUER"
+            echo "APPLE_API_KEY_PATH=$KEY_PATH"
+          } >> "$GITHUB_ENV"
+
+      - name: Build, sign, notarize
+        run: desktop-clipit/scripts/macos/build-developer-id.sh "$VERSION"
+
+      - name: Upload DMG to the release
+        run: gh release upload "$TAG" dist/*.dmg --clobber
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+  # ---------------------------------------------------------------- macOS: Mac App Store (.pkg)
+  macos-app-store:
+    needs: create-release
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.create-release.outputs.version }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      TAURI_CMD: tauri
+      OUT_DIR: ${{ github.workspace }}/dist
+    steps:
+      - name: Check App Store secrets
+        id: check
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          DIST: ${{ secrets.APPLE_DISTRIBUTION_P12 }}
+          INST: ${{ secrets.APPLE_INSTALLER_P12 }}
+          PROF: ${{ secrets.APPLE_APPSTORE_PROFILE }}
+        run: |
+          if [ -n "$TEAM" ] && [ -n "$DIST" ] && [ -n "$INST" ] && [ -n "$PROF" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::App Store secrets not set — skipping the Mac App Store package"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          workspaces: desktop-clipit/src-tauri -> target
+          key: appstore
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          node-version: 20
+      - name: Install Tauri CLI
+        if: steps.check.outputs.enabled == 'true'
+        run: npm install -g @tauri-apps/cli@^2
+
+      - name: Import distribution + installer certificates and profile
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          DIST_P12: ${{ secrets.APPLE_DISTRIBUTION_P12 }}
+          DIST_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+          INST_P12: ${{ secrets.APPLE_INSTALLER_P12 }}
+          INST_PASSWORD: ${{ secrets.APPLE_INSTALLER_P12_PASSWORD }}
+          PROFILE: ${{ secrets.APPLE_APPSTORE_PROFILE }}
+        run: |
+          KC="$RUNNER_TEMP/appstore.keychain-db"; KC_PASS="$(openssl rand -hex 24)"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          echo "$DIST_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          echo "$INST_P12" | base64 --decode > "$RUNNER_TEMP/inst.p12"
+          security import "$RUNNER_TEMP/dist.p12" -k "$KC" -P "$DIST_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/security
+          security import "$RUNNER_TEMP/inst.p12" -k "$KC" -P "$INST_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/security
+          rm -f "$RUNNER_TEMP"/dist.p12 "$RUNNER_TEMP"/inst.p12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p basic "$KC"
+          echo "$PROFILE" | base64 --decode > "$RUNNER_TEMP/appstore.provisionprofile"
+          echo "APPSTORE_PROFILE=$RUNNER_TEMP/appstore.provisionprofile" >> "$GITHUB_ENV"
+
+      - name: App Store Connect API key (for auto-upload)
+        if: steps.check.outputs.enabled == 'true' && vars.APP_STORE_UPLOAD == 'true'
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
+          printf '%s\n' "$KEY_P8" > "$KEY_PATH"
+          {
+            echo "APPLE_API_KEY=$KEY_ID"
+            echo "APPLE_API_ISSUER=$ISSUER"
+            echo "APPLE_API_KEY_PATH=$KEY_PATH"
+            echo "UPLOAD=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Build App Store package
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: desktop-clipit/scripts/macos/build-appstore.sh "$VERSION"
+
+      - name: Upload .pkg to the release
+        if: steps.check.outputs.enabled == 'true'
+        run: gh release upload "$TAG" dist/*.pkg --clobber
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/appstore.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP"/appstore.provisionprofile ~/.appstoreconnect/private_keys/AuthKey_*.p8
+
+  # ---------------------------------------------------------------- iOS: TestFlight (.ipa)
+  ios-testflight:
+    needs: create-release
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.create-release.outputs.version }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Check iOS App Store secrets
+        id: check
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          DIST: ${{ secrets.APPLE_DISTRIBUTION_P12 }}
+          PROF: ${{ secrets.APPLE_IOS_APPSTORE_PROFILE }}
+        run: |
+          if [ -n "$TEAM" ] && [ -n "$DIST" ] && [ -n "$PROF" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::iOS App Store secrets not set — skipping the iOS build"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+
+      - name: Generate Xcode project
+        if: steps.check.outputs.enabled == 'true'
+        working-directory: ios-clipit
+        run: |
+          brew install xcodegen
+          xcodegen
+
+      - name: Import distribution certificate and iOS profile
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          DIST_P12: ${{ secrets.APPLE_DISTRIBUTION_P12 }}
+          DIST_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.APPLE_IOS_APPSTORE_PROFILE }}
+        run: |
+          KC="$RUNNER_TEMP/ios.keychain-db"; KC_PASS="$(openssl rand -hex 24)"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          echo "$DIST_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -k "$KC" -P "$DIST_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/dist.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC"
+
+          PP="$RUNNER_TEMP/ios.mobileprovision"
+          echo "$PROFILE" | base64 --decode > "$PP"
+          security cms -D -i "$PP" > "$RUNNER_TEMP/profile.plist"
+          UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")"
+          NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")"
+          # Xcode 16+ reads the first folder, older Xcode the second.
+          for d in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$d" && cp "$PP" "$d/$UUID.mobileprovision"
+          done
+          echo "IOS_PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Archive
+        if: steps.check.outputs.enabled == 'true'
+        working-directory: ios-clipit
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcodebuild archive \
+            -project ClipIt.xcodeproj -scheme ClipIt -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/ClipIt.xcarchive" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_NAME"
+
+      - name: Export .ipa
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>co.quantyr.clipit</key><string>${IOS_PROFILE_NAME}</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/ClipIt.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+          mkdir -p dist
+          cp "$RUNNER_TEMP"/export/*.ipa "dist/Clip-It_${VERSION}_${BUILD_NUMBER}_iOS.ipa"
+
+      - name: Upload to TestFlight
+        if: steps.check.outputs.enabled == 'true' && vars.APP_STORE_UPLOAD == 'true'
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          # altool looks for AuthKey_<KEYID>.p8 in ~/.appstoreconnect/private_keys
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$KEY_P8" > ~/.appstoreconnect/private_keys/"AuthKey_${KEY_ID}.p8"
+          xcrun altool --upload-app --type ios --file dist/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER"
+          echo "Uploaded. It shows up in App Store Connect → TestFlight after processing (~10–30 min)."
+
+      # App Store .ipa files can't be installed directly, so they're kept as a
+      # workflow artifact rather than attached to the public release.
+      - name: Keep the .ipa as a workflow artifact
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/*.ipa
+          retention-days: 30
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/ios.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP"/ios.mobileprovision "$RUNNER_TEMP"/profile.plist ~/.appstoreconnect/private_keys/AuthKey_*.p8
+
+  # ---------------------------------------------------------------- Android
   android:
     needs: create-release
     runs-on: ubuntu-latest
@@ -102,14 +402,11 @@ jobs:
         working-directory: android-clipit
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
       - uses: android-actions/setup-android@v3
-
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests (crypto vectors)
@@ -124,8 +421,6 @@ jobs:
           -PversionCode=${{ github.run_number }}
 
       - name: Upload APK to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           APK="clip-it-${TAG}-android.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"

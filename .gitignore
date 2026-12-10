@@ -1,1 +1,7 @@
 .DS_Store
+
+# Apple signing material — never commit
+*.p12
+*.p8
+*.provisionprofile
+*.mobileprovision

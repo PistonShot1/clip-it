@@ -1,0 +1,22 @@
+{
+  "me": { "name": "MacBook Pro", "id": "3f9a21c4-7d1e-4b8a-9c55-0e6f2a1b9d70", "port": 47823, "platform": "macos" },
+  "autoSend": true,
+  "connections": [
+    { "connId": 1, "name": "iPhone 17", "platform": "ios", "addr": "192.168.1.24", "status": "ready" },
+    { "connId": 2, "name": "Pixel 9", "platform": "android", "addr": "192.168.1.31", "status": "ready" }
+  ],
+  "discovered": [
+    { "id": "a1", "name": "iPhone 17", "platform": "ios", "addrs": ["192.168.1.24"] },
+    { "id": "b2", "name": "Pixel 9", "platform": "android", "addrs": ["192.168.1.31"] }
+  ],
+  "trusted": [
+    { "id": "a1c07e55-1b2c-4d3e-8f90-112233445566", "name": "iPhone 17", "platform": "ios" },
+    { "id": "b2d18f66-2c3d-4e5f-9a01-223344556677", "name": "Pixel 9", "platform": "android" }
+  ],
+  "history": [
+    { "direction": "in", "device": "iPhone 17", "text": "Meet at Level 3, room Orchid. Bring the HDMI adapter.", "ts": "@-60" },
+    { "direction": "out", "device": "Pixel 9", "text": "git checkout -b landing-page", "ts": "@-240" },
+    { "direction": "in", "device": "Pixel 9", "text": "INV-2026-0412", "ts": "@-1800" },
+    { "direction": "info", "device": "", "text": "Paired with Pixel 9", "ts": "@-1900" }
+  ]
+}

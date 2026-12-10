@@ -1,0 +1,59 @@
+# Fresh desktop screenshots for the website (website/public/screenshots).
+#
+# Run it by hand after a UI change: Actions → Screenshots → Run workflow.
+# Each job renders desktop-clipit/ui with the demo states in
+# website/scripts/screenshots/fixtures/desktop on its own OS, so macOS shots
+# use macOS fonts and Windows shots use Windows fonts. Download the
+# screenshots-macos and screenshots-windows artifacts and unzip them into
+# website/public/screenshots/macos/ and website/public/screenshots/windows/.
+#
+# iPhone and Android shots need a simulator/emulator and one tap the first
+# time, so they run on a Mac: website/scripts/screenshots/capture-ios.sh and
+# capture-android.sh (see website/README.md).
+name: Screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      ui:
+        description: "Desktop frontend folder, relative to the repo root"
+        default: "desktop-clipit/ui"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            os: macos
+          - runner: windows-latest
+            os: windows
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium
+
+      - name: Capture
+        run: node scripts/screenshots/capture-desktop.mjs --os ${{ matrix.os }} --ui ../${{ inputs.ui }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: website/public/screenshots/${{ matrix.os }}
+          if-no-files-found: error

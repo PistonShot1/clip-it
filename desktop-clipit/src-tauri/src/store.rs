@@ -1,5 +1,9 @@
 //! Persists this device's identity and the list of paired (trusted) devices
-//! as JSON in the app data directory.
+//! as JSON in the app data directory. The private key itself lives in the OS
+//! credential store (macOS Keychain, Windows Credential Manager, Linux Secret
+//! Service) via the `keyring` crate. If that store isn't available (e.g. a Linux
+//! session without a Secret Service), it falls back to the JSON file, readable
+//! only by the current user.
 
 use std::{fs, path::PathBuf};
 
@@ -7,6 +11,9 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::Identity;
+
+/// Keyring service name; the account is the device id.
+const KEYRING_SERVICE: &str = "co.quantyr.clipit";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TrustedPeer {
@@ -21,7 +28,10 @@ pub struct TrustedPeer {
 struct StoreFile {
     id: String,
     name: String,
-    secret: String,
+    /// Base64 private key. Only present when the OS credential store is unavailable
+    /// (or in files written by older versions, which are migrated on load).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret: Option<String>,
     #[serde(default)]
     trusted: Vec<TrustedPeer>,
 }
@@ -40,19 +50,52 @@ impl Store {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok());
 
-        if let Some(data) = existing {
-            if let Some(identity) = B64.decode(&data.secret).ok().and_then(|b| Identity::from_bytes(&b).ok()) {
-                return (Self { path, data }, identity);
+        if let Some(mut data) = existing {
+            let from_file = data
+                .secret
+                .as_deref()
+                .and_then(|s| B64.decode(s).ok())
+                .and_then(|b| Identity::from_bytes(&b).ok());
+
+            match (keyring_get(&data.id), from_file) {
+                // Key is in the OS credential store. Drop any leftover plaintext copy.
+                (Ok(Some(identity)), _) => {
+                    let had_plaintext = data.secret.take().is_some();
+                    let store = Self { path, data };
+                    if had_plaintext {
+                        store.save();
+                    }
+                    return (store, identity);
+                }
+                // Key only in the file (older version, or no credential store):
+                // move it into the credential store if we can.
+                (Ok(None), Some(identity)) => {
+                    if keyring_set(&data.id, &identity) {
+                        data.secret = None;
+                    }
+                    let store = Self { path, data };
+                    store.save();
+                    return (store, identity);
+                }
+                // The credential store refused us (locked, access denied...): don't
+                // overwrite anything. Use the file's key if there is one, otherwise a
+                // throwaway key for this session only.
+                (Err(()), from_file) => {
+                    let identity = from_file.unwrap_or_else(|| {
+                        eprintln!("[clipit] using a temporary key for this session");
+                        Identity::generate()
+                    });
+                    return (Self { path, data }, identity);
+                }
+                // Key lost (e.g. keychain item deleted): start over below.
+                (Ok(None), None) => eprintln!("[clipit] private key not found; creating a new identity"),
             }
         }
 
         let identity = Identity::generate();
-        let data = StoreFile {
-            id: uuid::Uuid::new_v4().to_string().to_lowercase(),
-            name: default_device_name(),
-            secret: B64.encode(identity.to_bytes()),
-            trusted: vec![],
-        };
+        let id = uuid::Uuid::new_v4().to_string().to_lowercase();
+        let secret = if keyring_set(&id, &identity) { None } else { Some(B64.encode(identity.to_bytes())) };
+        let data = StoreFile { id, name: default_device_name(), secret, trusted: vec![] };
         let store = Self { path, data };
         store.save();
         (store, identity)
@@ -61,6 +104,11 @@ impl Store {
     fn save(&self) {
         if let Ok(json) = serde_json::to_string_pretty(&self.data) {
             let _ = fs::write(&self.path, json);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(0o600));
+            }
         }
     }
 
@@ -100,4 +148,46 @@ fn default_device_name() -> String {
         .map(|h| h.split('.').next().unwrap_or("").to_string())
         .filter(|h| !h.is_empty())
         .unwrap_or_else(|| "Desktop".to_string())
+}
+
+/// Runs a keyring call on its own thread: the Linux Secret Service backend drives
+/// its own async runtime, which must not be started from inside Tauri's.
+fn on_keyring_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    std::thread::spawn(f).join().ok()
+}
+
+/// `Ok(None)`: no key stored (or no credential store on this system).
+/// `Err(())`: a credential store exists but the read failed.
+fn keyring_get(id: &str) -> Result<Option<Identity>, ()> {
+    let id = id.to_string();
+    match on_keyring_thread(move || keyring::Entry::new(KEYRING_SERVICE, &id)?.get_secret()) {
+        Some(Ok(bytes)) => Ok(Identity::from_bytes(&bytes).ok()),
+        Some(Err(keyring::Error::NoEntry)) => Ok(None),
+        Some(Err(keyring::Error::PlatformFailure(e))) | Some(Err(keyring::Error::NoStorageAccess(e)))
+            if cfg!(target_os = "linux") =>
+        {
+            // Typically: no Secret Service running. Fall back to the file.
+            eprintln!("[clipit] credential store unavailable: {e}");
+            Ok(None)
+        }
+        Some(Err(e)) => {
+            eprintln!("[clipit] credential store read failed: {e}");
+            Err(())
+        }
+        None => Err(()),
+    }
+}
+
+/// Saves the key in the OS credential store. Returns false if that isn't possible.
+fn keyring_set(id: &str, identity: &Identity) -> bool {
+    let id = id.to_string();
+    let bytes = identity.to_bytes();
+    match on_keyring_thread(move || keyring::Entry::new(KEYRING_SERVICE, &id)?.set_secret(&bytes)) {
+        Some(Ok(())) => true,
+        Some(Err(e)) => {
+            eprintln!("[clipit] credential store unavailable, keeping key in clipit.json: {e}");
+            false
+        }
+        None => false,
+    }
 }

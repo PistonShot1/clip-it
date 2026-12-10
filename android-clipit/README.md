@@ -6,7 +6,7 @@ discovery uses mDNS (`NsdManager`), and data goes over an end-to-end encrypted W
 
 ```
 android-clipit/
-├── app/src/main/java/com/nandaprian/clipit/
+├── app/src/main/java/co/quantyr/clipit/
 │   ├── core/
 │   │   ├── Crypto.kt          # P-256 ECDH, HKDF, AES-256-GCM, pairing code
 │   │   ├── Protocol.kt        # JSON messages

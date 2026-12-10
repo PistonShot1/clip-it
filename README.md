@@ -14,6 +14,11 @@ over WebSockets.
 
 The wire protocol all three share is in [`PROTOCOL.md`](PROTOCOL.md).
 
+Each device's private key is kept in the platform's secure store: the macOS Keychain,
+Windows Credential Manager or Linux Secret Service on desktop (falling back to the app's
+data file when no Secret Service is running), an Android Keystore-wrapped key on Android,
+and the iOS Keychain. Keys stored in plaintext by earlier versions are moved on first launch.
+
 ## How each platform syncs
 
 | | Receive (other → this) | Send (this → other) |
@@ -57,16 +62,16 @@ git push origin r1.0.0
 
 | Artifact | File |
 |---|---|
-| macOS (Apple Silicon + Intel) | `Clip.It_1.0.0_universal.dmg` |
+| macOS (Apple Silicon + Intel) | `Clip-It_1.0.0_macOS_universal.dmg` (signed + notarized), `Clip-It_1.0.0_<build>_MacAppStore.pkg` |
 | Windows | `Clip.It_1.0.0_x64-setup.exe`, `Clip.It_1.0.0_x64_en-US.msi` |
 | Linux | `.deb`, `.AppImage` |
 | Android | `clip-it-r1.0.0-android.apk` (debug-signed, installs directly) |
 
-The version is taken from the tag (`r1.0.0` → `1.0.0`). iOS isn't built in CI because it
-needs an Apple Developer signing certificate.
+The version is taken from the tag (`r1.0.0` → `1.0.0`). iOS isn't built in CI yet; ship it from Xcode (Product → Archive → Distribute).
 
-Builds are unsigned: on macOS run `xattr -cr "/Applications/Clip It.app"` if it says the
-app is damaged; on Windows click *More info → Run anyway*.
+macOS signing, notarization and App Store packaging use the secrets described in
+[`desktop-clipit/MACOS_RELEASE.md`](desktop-clipit/MACOS_RELEASE.md). Without them the
+DMG is unsigned. Windows/Linux builds are unsigned (Windows: *More info → Run anyway*).
 
 ## Roadmap ideas
 
@@ -74,4 +79,3 @@ app is damaged; on Windows click *More info → Run anyway*.
 - Android IME (keyboard) for fully automatic phone → desktop
 - iOS Share Extension and Shortcuts action
 - Optional encrypted relay for "sync anywhere" (different networks)
-- Keys in Keychain / Android Keystore / OS keyring

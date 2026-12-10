@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the app's Info.plist by Tauri on macOS builds. -->
+<plist version="1.0">
+<dict>
+  <!-- macOS 15+ Local Network privacy prompt text + the Bonjour type we browse/advertise -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Clip It finds your other devices on this Wi-Fi to sync your clipboard.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_clipit._tcp</string>
+  </array>
+  <!-- Clip It encrypts clips with standard algorithms (AES-GCM, ECDH). Answer the
+       export-compliance questions in App Store Connect for this build. -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <true/>
+</dict>
+</plist>
