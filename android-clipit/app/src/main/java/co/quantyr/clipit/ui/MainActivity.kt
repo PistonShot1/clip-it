@@ -45,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -52,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,10 +89,10 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import co.quantyr.clipit.core.HistoryItem
 import co.quantyr.clipit.core.UiConn
+import co.quantyr.clipit.core.Analytics
 import co.quantyr.clipit.core.ConnStatus
 import co.quantyr.clipit.core.LocalNetwork
 import co.quantyr.clipit.core.SyncEngine
@@ -452,6 +454,7 @@ private fun LazyListScope.clipsTab(s: UiState, ui: ClipsUi, onSend: (String) -> 
     if (s.history.isEmpty()) item { Empty("Clips you send and receive show up here.") }
     else if (shown.isEmpty()) item { Empty("No clips match.") }
     items(shown, key = { it.id }) { h -> ClipCard(h.direction == "in", h.device, shortTime(h.ts), h.text) }
+    item { AnalyticsToggle() }
 }
 
 /** Type or paste text, then send it to every connected device. */
@@ -833,5 +836,22 @@ private fun ClipCard(incoming: Boolean, device: String, time: String, text: Stri
                 Text(if (expanded) "Show less" else "Show more", style = MaterialTheme.typography.labelMedium)
             }
         }
+    }
+}
+
+/** Opt-out for anonymous usage stats and crash reports. Never includes clipboard text or device names. */
+@Composable
+private fun AnalyticsToggle() {
+    var on by remember { mutableStateOf(Analytics.isEnabled()) }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Share usage stats and crash reports", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Anonymous counts like \"clip sent\", and crash details. Never your clipboard or device names.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = on, onCheckedChange = { on = it; Analytics.setEnabled(it) })
     }
 }

@@ -4,3 +4,6 @@ DerivedData/
 xcuserdata/
 .DS_Store
 Controls/Info.plist
+
+# Firebase config: injected by CI, or locally via scripts/firebase-config.sh
+ClipIt/GoogleService-Info.plist

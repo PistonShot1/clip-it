@@ -26,6 +26,9 @@ uuid = { version = "1", features = ["v4"] }
 hostname = "0.4"
 anyhow = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
+# GA4 Measurement Protocol (anonymous usage analytics, see src/analytics.rs). Uses the OS
+# TLS stack (Security.framework / SChannel / OpenSSL, already installed in CI on Linux).
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 # Private key storage: macOS Keychain, Windows Credential Manager, Linux Secret Service
 # (pure-Rust D-Bus client, so no libdbus needed at build time).
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "crypto-rust", "tokio"] }

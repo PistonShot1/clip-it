@@ -138,6 +138,9 @@ struct ContentView: View {
                     .padding(.vertical, 2)
                 } header: { Text("Automatic sending") }
                 .listRowBackground(Theme.card)
+
+                AnalyticsSection()
+                    .listRowBackground(Theme.card)
             }
             .searchable(text: $query, prompt: "Search clips")
             .toolbar {

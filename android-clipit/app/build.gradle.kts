@@ -4,6 +4,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Firebase config is not committed (public repo). CI writes app/google-services.json from
+// the GOOGLE_SERVICES_JSON secret; locally run scripts/firebase-config.sh. Without the file
+// the app still builds and Analytics.kt simply does nothing (no analytics, no crash reports).
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+} else {
+    logger.warn("app/google-services.json missing: building without Firebase Analytics config")
+}
+
 android {
     namespace = "co.quantyr.clipit"
     compileSdk = 35
@@ -37,6 +47,10 @@ android {
 
 dependencies {
     implementation("org.java-websocket:Java-WebSocket:1.5.7")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-analytics")
+    implementation("com.google.firebase:firebase-crashlytics")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.core:core-ktx:1.15.0")

@@ -268,5 +268,9 @@ $("draft").addEventListener("keydown", (e) => {
 
 $("auto").addEventListener("change", (e) => invoke("set_auto_send", { enabled: e.target.checked }));
 
+// Anonymous usage stats opt-out (see src-tauri/src/analytics.rs).
+invoke("get_analytics_enabled").then((on) => ($("analytics").checked = on));
+$("analytics").addEventListener("change", (e) => invoke("set_analytics_enabled", { enabled: e.target.checked }));
+
 listen("state", (e) => render(e.payload));
 invoke("get_state").then(render);

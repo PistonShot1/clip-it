@@ -106,7 +106,7 @@ final class SyncEngine: ObservableObject {
     private var pending: [ObjectIdentifier: NWConnection] = [:] // keeps not-yet-ready connections alive
     private var connecting: Set<String> = []
     private var seenClips: [String] = []
-    private var pendingSend: (text: String, completion: (Int) -> Void, timer: Timer)?
+    private var pendingSend: (text: String, source: String, completion: (Int) -> Void, timer: Timer)?
 
     private init() {
         trusted = store.trusted
@@ -331,6 +331,7 @@ final class SyncEngine: ObservableObject {
             let text = payload.text
             Task { @MainActor in ClipboardSender.shared.noteReceived(text) }
             log("in", payload.text, conn.peerName ?? "?")
+            Analytics.clipReceived()
         }
         refresh()
     }
@@ -339,7 +340,7 @@ final class SyncEngine: ObservableObject {
 
     /// Encrypts and sends `text` to every ready peer; returns how many it went to.
     @discardableResult
-    func broadcast(_ text: String) -> Int {
+    func broadcast(_ text: String, source: String = "app") -> Int {
         guard !text.isEmpty else { return 0 }
         let payload = ClipPayload(id: UUID().uuidString.lowercased(), text: text, ts: Int64(Date().timeIntervalSince1970 * 1000))
         guard let plain = try? JSONEncoder().encode(payload) else { return 0 }
@@ -351,6 +352,7 @@ final class SyncEngine: ObservableObject {
         }
         if !targets.isEmpty {
             log("out", text, targets.compactMap(\.peerName).joined(separator: ", "))
+            Analytics.clipSent(source: source, peerCount: targets.count)
         }
         refresh()
         return targets.count
@@ -359,23 +361,23 @@ final class SyncEngine: ObservableObject {
     /// Sends `text` as soon as a paired device is connected, waiting up to `timeout`
     /// (right after the app opens, connections take a moment). Calls `completion`
     /// once, with the number of devices it went to (0 = none connected in time).
-    func sendWhenReady(_ text: String, timeout: TimeInterval = 10, completion: @escaping (Int) -> Void) {
-        if readyCount > 0 { return completion(broadcast(text)) }
+    func sendWhenReady(_ text: String, source: String = "app", timeout: TimeInterval = 10, completion: @escaping (Int) -> Void) {
+        if readyCount > 0 { return completion(broadcast(text, source: source)) }
         if store.trusted.isEmpty { return completion(0) }
         if !running { start() }
         finishPendingSend(sent: 0) // a newer clip replaces one still waiting
         let timer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             self?.finishPendingSend(sent: 0)
         }
-        pendingSend = (text, completion, timer)
+        pendingSend = (text, source, completion, timer)
     }
 
     /// For App Intents running while the app is in the background: connects,
     /// sends, and stops again if the app isn't on screen.
     @MainActor
-    func sendInBackground(_ text: String, timeout: TimeInterval = 12) async -> Int {
+    func sendInBackground(_ text: String, source: String = "shortcut", timeout: TimeInterval = 12) async -> Int {
         let sent = await withCheckedContinuation { cont in
-            sendWhenReady(text, timeout: timeout) { cont.resume(returning: $0) }
+            sendWhenReady(text, source: source, timeout: timeout) { cont.resume(returning: $0) }
         }
         if UIApplication.shared.applicationState == .background {
             try? await Task.sleep(nanoseconds: 500_000_000) // let the frame go out
@@ -403,13 +405,14 @@ final class SyncEngine: ObservableObject {
         guard let p = pendingSend, readyCount > 0 else { return }
         pendingSend = nil
         p.timer.invalidate()
-        p.completion(broadcast(p.text))
+        p.completion(broadcast(p.text, source: p.source))
     }
 
     func accept(_ uid: UUID) {
         guard let conn = conns.values.first(where: { $0.uid == uid }),
               let id = conn.peerId, let pub = conn.peerPub else { return }
         store.addTrusted(TrustedPeer(id: id, name: conn.peerName ?? "?", platform: conn.peerPlatform ?? "?", pub: pub))
+        Analytics.pairSuccess(peerPlatform: conn.peerPlatform ?? "unknown")
         conn.localTrust = true
         send(.pairAccept, on: conn)
         if conn.remoteAccept { log("info", "Paired and connected", conn.peerName ?? "?") }
@@ -420,6 +423,7 @@ final class SyncEngine: ObservableObject {
         guard let entry = conns.first(where: { $0.value.uid == uid }) else { return }
         let key = entry.key
         send(.pairReject, on: entry.value)
+        Analytics.pairRejected()
         // let the reject frame go out before closing
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             self?.close(key)
@@ -462,6 +466,7 @@ final class SyncEngine: ObservableObject {
         }
         setPaused(peerId, false)
         store.removeTrusted(id: peerId)
+        Analytics.deviceForgotten()
         conns.filter { $0.value.peerId == peerId }.keys.forEach { close($0) }
         refresh()
     }

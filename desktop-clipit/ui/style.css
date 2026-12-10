@@ -107,3 +107,4 @@ button.link[hidden] { display: none; }
 .clip-meta button.icon svg { width: 16px; height: 16px; }
 .more { border: none; background: none; color: var(--accent); padding: 4px 0 0; font-size: 12px; }
 .clip-meta button.icon.done { color: var(--ok); }
+footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); }

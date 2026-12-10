@@ -1,6 +1,7 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analytics;
 mod clipboard;
 mod clipdb;
 mod crypto;
@@ -50,7 +51,7 @@ fn disconnect_device(engine: State<'_, Arc<Engine>>, peer_id: String) {
 
 #[tauri::command]
 fn send_text(engine: State<'_, Arc<Engine>>, text: String) {
-    engine.broadcast(text);
+    engine.broadcast(text, "app");
 }
 
 #[tauri::command]
@@ -67,6 +68,21 @@ fn send_clipboard_now(engine: State<'_, Arc<Engine>>) {
 fn set_auto_send(engine: State<'_, Arc<Engine>>, enabled: bool) {
     engine.auto_send.store(enabled, Ordering::Relaxed);
     engine.emit();
+    if let Some(a) = analytics::get() {
+        a.auto_send_changed(enabled);
+    }
+}
+
+#[tauri::command]
+fn get_analytics_enabled() -> bool {
+    analytics::get().is_some_and(|a| a.is_enabled())
+}
+
+#[tauri::command]
+fn set_analytics_enabled(enabled: bool) {
+    if let Some(a) = analytics::get() {
+        a.set_enabled(enabled);
+    }
 }
 
 fn main() {
@@ -74,6 +90,7 @@ fn main() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let clip_db = clipdb::ClipDb::open(&data_dir);
+            analytics::init(data_dir.clone());
             let (store, identity) = store::Store::load(data_dir);
             let (clip_tx, clip_rx) = mpsc::channel();
             let engine = Engine::new(app.handle().clone(), store, clip_db, identity, clip_tx);
@@ -93,7 +110,9 @@ fn main() {
             send_clipboard_now,
             send_text,
             copy_text,
-            set_auto_send
+            set_auto_send,
+            get_analytics_enabled,
+            set_analytics_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running Clip It");

@@ -16,6 +16,11 @@ import co.quantyr.clipit.core.SyncEngine
  * we read the clipboard in onWindowFocusChanged, send it, and close.
  */
 class SendClipboardActivity : Activity() {
+    companion object {
+        /** Where the send came from, for analytics: "tile" or "notification". */
+        const val EXTRA_SOURCE = "co.quantyr.clipit.SOURCE"
+    }
+
     private var handled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +52,8 @@ class SendClipboardActivity : Activity() {
         if (SyncEngine.readyPeerCount() == 0) {
             toast("No paired device connected"); finish(); return
         }
-        SyncEngine.broadcast(text) { count ->
+        val source = if (intent?.action == Intent.ACTION_SEND) "share" else intent?.getStringExtra(EXTRA_SOURCE) ?: "tile"
+        SyncEngine.broadcast(text, source) { count ->
             toast(if (count > 0) "Sent to $count device${if (count > 1) "s" else ""}" else "No paired device connected")
             finish()
         }

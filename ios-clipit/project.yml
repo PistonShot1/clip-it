@@ -4,6 +4,10 @@ options:
   bundleIdPrefix: co.quantyr
   deploymentTarget:
     iOS: "16.0"
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: "13.0.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -13,9 +17,35 @@ targets:
   ClipIt:
     type: application
     platform: iOS
+    # ClipIt/GoogleService-Info.plist is picked up from this folder when present. It isn't
+    # committed (public repo): CI writes it from the GOOGLE_SERVICE_INFO_PLIST secret, locally
+    # run ../scripts/firebase-config.sh. Without it the app runs with analytics off.
     sources: [ClipIt, Shared]
     dependencies:
       - target: ClipItControls
+      - package: Firebase
+        # Core = no IDFA / ad-conversion frameworks (GoogleAppMeasurementIdentitySupport).
+        product: FirebaseAnalyticsCore
+      - package: Firebase
+        product: FirebaseCrashlytics
+    postBuildScripts:
+      # Uploads dSYMs so Crashlytics can symbolicate crashes. Release builds only, and only
+      # when Firebase is configured; never fails the build.
+      - name: Upload dSYMs to Crashlytics
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)
+        script: |
+          [ "$CONFIGURATION" = "Release" ] || exit 0
+          [ -f "${SRCROOT}/ClipIt/GoogleService-Info.plist" ] || { echo "warning: no GoogleService-Info.plist, skipping dSYM upload"; exit 0; }
+          # Default DerivedData layout (CI); set CRASHLYTICS_RUN if your build folders are custom.
+          RUN="${CRASHLYTICS_RUN:-${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run}"
+          [ -x "$RUN" ] || { echo "warning: Crashlytics run script not found, skipping dSYM upload"; exit 0; }
+          "$RUN" || echo "warning: Crashlytics dSYM upload failed"
     info:
       path: ClipIt/Info.plist
       properties:
@@ -39,10 +69,14 @@ targets:
         # All crypto (P-256 ECDH, HKDF, AES-GCM) goes through Apple's CryptoKit, i.e. the
         # encryption built into the OS, which App Store Connect treats as exempt.
         ITSAppUsesNonExemptEncryption: false
+        # Analytics privacy: no ad personalisation signals (no IDFA either: AdSupport isn't linked).
+        GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: co.quantyr.clipit
         TARGETED_DEVICE_FAMILY: "1,2"
+        # dSYMs for Crashlytics symbolication (Debug keeps plain dwarf for build speed).
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         # Release CI signs manually and passes each target's profile name on the
@@ -76,6 +110,12 @@ targets:
     sources: [ClipItTests]
     dependencies:
       - target: ClipIt
+      - package: Firebase
+        product: FirebaseAnalyticsCore
+        link: false
+      - package: Firebase
+        product: FirebaseCrashlytics
+        link: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

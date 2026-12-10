@@ -13,6 +13,12 @@
 #
 # Apple secrets are optional: without them the macOS jobs fall back to an unsigned DMG
 # and skip the App Store package. See desktop-clipit/MACOS_RELEASE.md.
+#
+# Analytics (optional, see ANALYTICS.md). Without these the apps build with analytics off:
+#   secrets.GOOGLE_SERVICES_JSON       base64 of android-clipit/app/google-services.json
+#   secrets.GOOGLE_SERVICE_INFO_PLIST  base64 of ios-clipit/ClipIt/GoogleService-Info.plist
+#   secrets.GA_MP_API_SECRET           GA4 Measurement Protocol secret (desktop apps)
+#   vars.GA_MEASUREMENT_ID             G-XXXXXXX of the "Clipward macOS" web stream
 name: Release
 
 on:
@@ -32,6 +38,9 @@ env:
   TAG: ${{ github.ref_name }}
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
+  # Baked into the desktop builds by desktop-clipit/src-tauri/src/analytics.rs.
+  CLIPWARD_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+  CLIPWARD_GA_API_SECRET: ${{ secrets.GA_MP_API_SECRET }}
 
 jobs:
   # Create the release once, up front, so the parallel jobs below only upload to it.
@@ -302,6 +311,17 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.check.outputs.enabled == 'true'
 
+      - name: Firebase config
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          if [ -z "$PLIST" ]; then
+            echo "::warning::GOOGLE_SERVICE_INFO_PLIST not set — building iOS without analytics"
+            exit 0
+          fi
+          printf '%s' "$PLIST" | base64 --decode > ios-clipit/ClipIt/GoogleService-Info.plist
+
       - name: Generate Xcode project
         if: steps.check.outputs.enabled == 'true'
         working-directory: ios-clipit
@@ -435,6 +455,16 @@ jobs:
           java-version: 17
       # ubuntu-latest ships the Android SDK (ANDROID_HOME); setup-android@v3 failed on it.
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Firebase config
+        env:
+          JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$JSON" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON not set — building Android without analytics"
+            exit 0
+          fi
+          printf '%s' "$JSON" | base64 --decode > app/google-services.json
 
       - name: Unit tests (crypto vectors)
         run: |

@@ -125,6 +125,7 @@ object SyncEngine {
     fun init(context: Context) {
         if (::store.isInitialized) return
         appContext = context.applicationContext
+        Analytics.init(appContext)
         store = Store(appContext)
         events.addAll(store.events())
         clipDb = ClipDb(appContext)
@@ -358,13 +359,14 @@ object SyncEngine {
             cm.setPrimaryClip(ClipData.newPlainText("Clip It", payload.text))
         }
         log("in", payload.text, device)
+        Analytics.clipReceived()
         publish()
     }
 
     // ---------------- actions (called from UI / tile / share) ----------------
 
     /** Encrypts and sends [text] to every ready peer. Returns how many peers it went to. */
-    fun broadcast(text: String, onDone: ((Int) -> Unit)? = null) {
+    fun broadcast(text: String, source: String = "app", onDone: ((Int) -> Unit)? = null) {
         if (text.isEmpty()) { onDone?.invoke(0); return }
         io.execute {
             val payload = ClipPayload(UUID.randomUUID().toString(), text, System.currentTimeMillis())
@@ -377,7 +379,10 @@ object SyncEngine {
                 val (nonce, ct) = Crypto.seal(c.key!!, plain)
                 c.send(Msg.Clip(nonce, ct))
             }
-            if (targets.isNotEmpty()) log("out", text, targets.joinToString { it.peerName ?: "?" })
+            if (targets.isNotEmpty()) {
+                log("out", text, targets.joinToString { it.peerName ?: "?" })
+                Analytics.clipSent(source, targets.size)
+            }
             publish()
             main.post { onDone?.invoke(targets.size) }
         }
@@ -389,6 +394,7 @@ object SyncEngine {
             val c = conns.values.firstOrNull { System.identityHashCode(it.socket) == connKey } ?: return
             val id = c.peerId ?: return
             store.addTrusted(TrustedPeer(id, c.peerName ?: "?", c.peerPlatform ?: "?", c.peerPub!!))
+            Analytics.pairSuccess(c.peerPlatform ?: "unknown")
             c.localTrust = true
             c.send(Msg.PairAccept)
             if (c.remoteAccept) readyName = c.peerName
@@ -429,6 +435,7 @@ object SyncEngine {
             conns.values.firstOrNull { System.identityHashCode(it.socket) == connKey }?.also { conns.remove(it.socket) }
         } ?: return
         c.send(Msg.PairReject)
+        Analytics.pairRejected()
         runCatching { c.socket.close() }
         publish()
     }
@@ -439,6 +446,7 @@ object SyncEngine {
         setPaused(peerId, false)
         Notices.clear(appContext, peerId)
         name?.let { log("info", "Forgotten", it) }
+        Analytics.deviceForgotten()
         val toClose = synchronized(lock) {
             conns.values.filter { it.peerId == peerId }.onEach { conns.remove(it.socket) }
         }

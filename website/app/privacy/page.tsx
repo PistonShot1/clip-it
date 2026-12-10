@@ -20,7 +20,8 @@ export default function PrivacyPage() {
       <UL>
         <li>{siteName} has no account and no server. We never receive your clips.</li>
         <li>Clips travel only between devices you have paired, over your local network, end-to-end encrypted.</li>
-        <li>The apps contain no analytics, advertising or tracking code.</li>
+        <li>The apps send anonymous usage counts (such as &ldquo;a clip was sent&rdquo;) and crash reports to Google&rsquo;s Firebase, which you can turn off in the app. These never include your clips, device names or network details.</li>
+        <li>No advertising, no advertising identifiers and no cross-app tracking.</li>
       </UL>
 
       <H2>1. What the app handles, and where it stays</H2>
@@ -44,10 +45,31 @@ export default function PrivacyPage() {
       <UL>
         <li>No account, name, email address or phone number.</li>
         <li>No clipboard contents, ever. We have no server that could receive them.</li>
-        <li>No analytics, crash reporting, advertising identifiers or location.</li>
+        <li>No crash reporting, advertising identifiers or precise location.</li>
       </UL>
 
-      <H2>4. Third parties</H2>
+      <H2>4. Anonymous usage statistics and crash reports</H2>
+      <P>
+        To learn which features people use, the apps send a small number of anonymous events to Google Analytics
+        for Firebase (Google LLC). When the app crashes, it also sends a crash report
+        (see below). You can turn both off at any time with <strong>Share usage stats and crash reports</strong>{" "}
+        in the app; when it&rsquo;s off, nothing is sent.
+      </P>
+      <UL>
+        <li><strong>What is sent:</strong> that the app was opened; that a clip was sent or received, with how many devices and how it was sent (for example the Quick Settings tile or Auto-send); that a device was paired, rejected or forgotten, with the other device&rsquo;s platform (such as &ldquo;android&rdquo;); and basic app and system information such as app version, operating system and device model.</li>
+        <li><strong>What is never sent:</strong> clipboard contents, device names, device IDs used for pairing, keys, or the addresses of devices on your network.</li>
+        <li><strong>Identifiers:</strong> a random analytics ID created for each install, used only to count users and sessions. It is not linked to your name or account (there is none), and is reset when you turn usage stats off. We don&rsquo;t use advertising identifiers (IDFA or Android Advertising ID) and turn off ad personalisation signals.</li>
+        <li><strong>Location:</strong> Google Analytics derives an approximate location (country or city) from your IP address, and does not store the IP address itself.</li>
+        <li><strong>Crash reports</strong> (Firebase Crashlytics on iOS and Android): where in the app&rsquo;s code the crash happened (stack trace), the app version, device model, operating system version, orientation, free memory and disk space, and a random installation ID. On desktop, only the file and line where the app hit an internal error. Crash reports never include clipboard contents or device names.</li>
+        <li><strong>Retention:</strong> usage events are kept by Google Analytics for 2 months, after which only aggregated reports remain. Crash reports are kept for 90 days.</li>
+      </UL>
+      <P>
+        Google processes this data under the{" "}
+        <a className="underline" href="https://business.safety.google/privacy/">Google Privacy Policy</a> and the
+        Google Analytics terms. We don&rsquo;t sell it or use it for advertising.
+      </P>
+
+      <H2>5. Third parties</H2>
       <P>
         You may download {siteName} from the Apple App Store, the Mac App Store or GitHub. Those services handle
         your download under their own privacy policies, and may share aggregate, anonymous install statistics with
@@ -56,19 +78,21 @@ export default function PrivacyPage() {
         tracking cookies.
       </P>
 
-      <H2>5. Your controls</H2>
+      <H2>6. Your controls</H2>
       <UL>
         <li>Turn off Auto-send on desktop to send only when you choose.</li>
+        <li>Turn off <strong>Share usage stats and crash reports</strong> to stop sending usage events and crash reports. Unsent crash reports are deleted.</li>
         <li>Choose <strong>Forget</strong> on a paired device to stop syncing with it.</li>
         <li>Uninstalling {siteName} removes its data. On some systems the key in the secure store may remain until you delete it there.</li>
       </UL>
       <P>
-        Because we hold no personal data about you, there is nothing for us to export or delete on request. If you
+        We can&rsquo;t link usage events to you, so we can&rsquo;t find or export them on request; turning usage stats
+        off resets your analytics ID and stops all further events. If you
         email us, we use your message and address only to reply, and delete the conversation when it&rsquo;s no
         longer needed.
       </P>
 
-      <H2>6. Security</H2>
+      <H2>7. Security</H2>
       <P>
         Devices agree on a shared key with P-256 ECDH and HKDF, and every clip is sealed with AES-GCM. The pairing
         code is derived from both devices&rsquo; public keys, so a device in the middle would show a different code.
@@ -76,16 +100,16 @@ export default function PrivacyPage() {
         paired devices, including passwords; turn Auto-send off if you&rsquo;d rather choose.
       </P>
 
-      <H2>7. Children</H2>
+      <H2>8. Children</H2>
       <P>{siteName} is not directed at children under 13, and collects no personal information from anyone.</P>
 
-      <H2>8. Changes to this policy</H2>
+      <H2>9. Changes to this policy</H2>
       <P>
         If this policy changes, we&rsquo;ll update this page and the date at the top. If a change affects what the app
         does with your data, we&rsquo;ll also say so in the release notes.
       </P>
 
-      <H2>9. Contact</H2>
+      <H2>10. Contact</H2>
       <P>
         Questions about privacy: <Mail />.
       </P>

@@ -9,6 +9,7 @@ struct ClipItApp: App {
         // The Send Clipboard intent (Shortcuts, Siri, Action Button, Control Center)
         // opens the app and asks for a send.
         SendClipboardHook.run = { ClipboardSender.shared.requestSend() }
+        Analytics.configure()
     }
 
     var body: some Scene {

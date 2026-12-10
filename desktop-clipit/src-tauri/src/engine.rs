@@ -25,6 +25,7 @@ use tokio::{
 use tokio_tungstenite::{tungstenite::Message as WsMsg, WebSocketStream};
 
 use crate::{
+    analytics,
     clipboard::ClipCmd,
     clipdb::{ClipDb, MAX_CLIPS},
     crypto::{self, Identity},
@@ -588,6 +589,9 @@ impl Engine {
                 }
                 self.log(&mut inner, "in", &payload.text, &device);
                 drop(inner);
+                if let Some(a) = analytics::get() {
+                    a.clip_received();
+                }
                 let _ = self.clip_tx.send(ClipCmd::Set(payload.text));
                 self.emit();
                 true
@@ -597,8 +601,9 @@ impl Engine {
 
     // ---------- actions ----------
 
-    /// Encrypts and sends `text` to every ready peer.
-    pub fn broadcast(&self, text: String) {
+    /// Encrypts and sends `text` to every ready peer. `source` ("auto" or "app") is
+    /// only used for analytics.
+    pub fn broadcast(&self, text: String, source: &str) {
         if text.is_empty() {
             return;
         }
@@ -622,6 +627,9 @@ impl Engine {
         if !sent_to.is_empty() {
             let to = sent_to.join(", ");
             self.log(&mut inner, "out", &text, &to);
+            if let Some(a) = analytics::get() {
+                a.clip_sent(source, sent_to.len());
+            }
         }
         drop(inner);
         self.emit();
@@ -640,6 +648,9 @@ impl Engine {
         c.local_trust = true;
         c.send(&Msg::PairAccept);
         let ready_name = if c.remote_accept { Some(p.name.clone()) } else { None };
+        if let Some(a) = analytics::get() {
+            a.pair_success(&trusted.platform);
+        }
         self.store.lock().unwrap().add_trusted(trusted);
         if let Some(n) = ready_name {
             self.log(&mut inner, "info", "Paired and connected", &n);
@@ -652,6 +663,9 @@ impl Engine {
         if let Some(c) = self.inner.lock().unwrap().conns.remove(&conn_id) {
             c.send(&Msg::PairReject);
             c.close();
+            if let Some(a) = analytics::get() {
+                a.pair_rejected();
+            }
         }
         self.emit();
     }
@@ -700,6 +714,9 @@ impl Engine {
         let name = self.store.lock().unwrap().trusted().into_iter().find(|t| t.id == peer_id).map(|t| t.name);
         self.store.lock().unwrap().remove_trusted(peer_id);
         self.store.lock().unwrap().set_paused(peer_id, false);
+        if let Some(a) = analytics::get() {
+            a.device_forgotten();
+        }
         let mut inner = self.inner.lock().unwrap();
         inner.paused.remove(peer_id);
         if let Some(name) = name {

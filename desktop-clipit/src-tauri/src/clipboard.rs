@@ -84,7 +84,7 @@ pub fn spawn(engine: Arc<Engine>, rx: Receiver<ClipCmd>) {
                         last_token = change_token();
                         if let Ok(text) = cb.get_text() {
                             last = text.clone();
-                            engine.broadcast(text);
+                            engine.broadcast(text, "app");
                         }
                     }
                     Err(RecvTimeoutError::Timeout) => {}
@@ -106,7 +106,7 @@ pub fn spawn(engine: Arc<Engine>, rx: Receiver<ClipCmd>) {
                     if !text.is_empty() && text != last {
                         last = text.clone();
                         if auto_send {
-                            engine.broadcast(text);
+                            engine.broadcast(text, "auto");
                         }
                     }
                 }
