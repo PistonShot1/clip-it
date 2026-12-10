@@ -58,8 +58,14 @@ class Discovery(
             setAttribute("name", myName)
             setAttribute("platform", PLATFORM)
         }
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registrationListener)
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+        try {
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registrationListener)
+            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+        } catch (e: SecurityException) {
+            // Local network permission missing: clean up and let SyncEngine handle it.
+            stop()
+            throw e
+        }
     }
 
     fun stop() {

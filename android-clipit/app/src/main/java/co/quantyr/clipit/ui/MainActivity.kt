@@ -47,6 +47,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.core.content.ContextCompat
 import co.quantyr.clipit.core.ConnStatus
 import co.quantyr.clipit.core.LocalNetwork
@@ -86,11 +101,12 @@ class MainActivity : ComponentActivity() {
             val scheme = if (dark) darkColorScheme(primary = Color(0xFF8F87E6)) else lightColorScheme(primary = Color(0xFF534AB7))
             MaterialTheme(colorScheme = scheme) {
                 val state by SyncEngine.state.collectAsState()
+                val blocked by LocalNetwork.blocked.collectAsState()
                 Scaffold { padding ->
                     Screen(
                         state,
                         Modifier.padding(padding),
-                        needsLocalNetwork = needsLocalNetwork,
+                        needsLocalNetwork = needsLocalNetwork || (blocked && !LocalNetwork.isGranted(this@MainActivity)),
                         onAllowLocalNetwork = ::allowLocalNetwork,
                         onSend = ::sendClipboard,
                     )
@@ -145,6 +161,14 @@ private fun Screen(
     onAllowLocalNetwork: () -> Unit,
     onSend: () -> Unit,
 ) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val pending = s.connections.count { it.status == ConnStatus.NEEDS_APPROVAL }
+    // A pairing request needs the user, so bring them to it.
+    LaunchedEffect(pending) { if (pending > 0) tab = 1 }
+    val clips = s.history.filter { it.direction != "info" }
+    val events = s.history.filter { it.direction == "info" }
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT)
+
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -181,6 +205,20 @@ private fun Screen(
             )
         }
 
+        item {
+            TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 12.dp)) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Clips") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = {
+                    if (pending > 0) BadgedBox(badge = { Badge { Text("$pending") } }) { Text("Devices") }
+                    else Text("Devices")
+                })
+            }
+        }
+
+        if (tab == 0) {
+            if (clips.isEmpty()) item { Empty("Clips you send and receive show up here.") }
+            items(clips) { h -> ClipCard(h.direction == "in", h.device, time.format(Date(h.ts)), h.text) }
+        } else {
         item { Header("Connections") }
         if (s.connections.isEmpty()) item { Empty("No connections yet. Open Clip It on another device on the same Wi-Fi.") }
         items(s.connections, key = { it.key }) { c ->
@@ -237,19 +275,18 @@ private fun Screen(
             }
         }
 
-        item { Header("Activity") }
-        if (s.history.isEmpty()) item { Empty("Clips you send and receive show up here.") }
-        items(s.history) { h ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    val arrow = when (h.direction) { "in" -> "↓ from"; "out" -> "↑ to"; else -> "•" }
-                    Text(
-                        "$arrow ${h.device} · ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(h.ts))}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(h.text, fontFamily = if (h.direction == "info") FontFamily.Default else FontFamily.Monospace, fontSize = 13.sp)
-                }
+        item { Header("Connection log") }
+        if (events.isEmpty()) item { Empty("No connection events yet.") }
+        items(events) { h ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(h.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(
+                    "${h.device} · ${time.format(Date(h.ts))}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+        }
         }
         item { Spacer(Modifier.padding(bottom = 24.dp)) }
     }
@@ -265,3 +302,38 @@ private fun Header(text: String) = Text(
 
 @Composable
 private fun Empty(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun ClipCard(incoming: Boolean, device: String, time: String, text: String) {
+    val ok = if (isSystemInDarkTheme()) Color(0xFF5DCAA5) else Color(0xFF0F6E56)
+    val tint = if (incoming) ok else MaterialTheme.colorScheme.primary
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(20.dp).background(tint.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (incoming) "↓" else "↑", color = tint, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    buildAnnotatedString {
+                        append(if (incoming) "From " else "To ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(device) }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                text,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}

@@ -142,7 +142,7 @@ object SyncEngine {
         s.start()
         server = s
 
-        discovery = Discovery(appContext, store.id, store.name) { event ->
+        val d = Discovery(appContext, store.id, store.name) { event ->
             when (event) {
                 is Discovery.Event.Found -> {
                     synchronized(lock) {
@@ -156,7 +156,21 @@ object SyncEngine {
                     publish()
                 }
             }
-        }.also { it.start() }
+        }
+        try {
+            d.start()
+        } catch (e: SecurityException) {
+            // The platform wants the local network ("Nearby devices") permission even
+            // though our gate said it wasn't needed. Don't crash: stop, and ask for it.
+            Log.w(TAG, "local network access refused", e)
+            LocalNetwork.markBlocked()
+            try { s.stop(500) } catch (_: Exception) {}
+            server = null
+            log("info", "Allow \"Nearby devices\" in Clip It to find your other devices.", "this device")
+            publish()
+            return
+        }
+        discovery = d
 
         scheduler = Executors.newSingleThreadScheduledExecutor().also {
             it.scheduleWithFixedDelay({
@@ -366,7 +380,12 @@ object SyncEngine {
         val preview = if (text.length > 200) text.take(200) + "…" else text
         synchronized(lock) {
             history.addFirst(HistoryItem(direction, preview, device, System.currentTimeMillis()))
-            while (history.size > 30) history.removeLast()
+            // Clips and connection events are capped separately so reconnects can't push clips out.
+            val (events, clips) = history.partition { it.direction == "info" }
+            if (events.size > 30 || clips.size > 30) {
+                val keep = (events.take(30) + clips.take(30)).toSet()
+                history.retainAll { it in keep }
+            }
         }
     }
 
