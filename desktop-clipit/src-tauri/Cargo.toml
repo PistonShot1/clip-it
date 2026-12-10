@@ -25,6 +25,7 @@ base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 hostname = "0.4"
 anyhow = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
 # Private key storage: macOS Keychain, Windows Credential Manager, Linux Secret Service
 # (pure-Rust D-Bus client, so no libdbus needed at build time).
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "crypto-rust", "tokio"] }

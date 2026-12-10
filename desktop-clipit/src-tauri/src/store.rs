@@ -34,6 +34,19 @@ struct StoreFile {
     secret: Option<String>,
     #[serde(default)]
     trusted: Vec<TrustedPeer>,
+    /// Known devices the user disconnected: not dialed, and turned away if they dial us.
+    #[serde(default)]
+    paused: Vec<String>,
+    /// Connection log, newest first; entries older than a day are dropped.
+    #[serde(default)]
+    events: Vec<StoredEvent>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct StoredEvent {
+    pub text: String,
+    pub device: String,
+    pub ts: i64,
 }
 
 pub struct Store {
@@ -95,7 +108,7 @@ impl Store {
         let identity = Identity::generate();
         let id = uuid::Uuid::new_v4().to_string().to_lowercase();
         let secret = if keyring_set(&id, &identity) { None } else { Some(B64.encode(identity.to_bytes())) };
-        let data = StoreFile { id, name: default_device_name(), secret, trusted: vec![] };
+        let data = StoreFile { id, name: default_device_name(), secret, ..Default::default() };
         let store = Self { path, data };
         store.save();
         (store, identity)
@@ -137,6 +150,27 @@ impl Store {
 
     pub fn remove_trusted(&mut self, id: &str) {
         self.data.trusted.retain(|p| p.id != id);
+        self.save();
+    }
+
+    pub fn paused(&self) -> Vec<String> {
+        self.data.paused.clone()
+    }
+
+    pub fn set_paused(&mut self, id: &str, paused: bool) {
+        self.data.paused.retain(|p| p != id);
+        if paused {
+            self.data.paused.push(id.to_string());
+        }
+        self.save();
+    }
+
+    pub fn events(&self) -> Vec<StoredEvent> {
+        self.data.events.clone()
+    }
+
+    pub fn save_events(&mut self, events: Vec<StoredEvent>) {
+        self.data.events = events;
         self.save();
     }
 }

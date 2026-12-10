@@ -26,13 +26,16 @@ use tokio_tungstenite::{tungstenite::Message as WsMsg, WebSocketStream};
 
 use crate::{
     clipboard::ClipCmd,
+    clipdb::{ClipDb, MAX_CLIPS},
     crypto::{self, Identity},
     protocol::{ClipPayload, Msg, PORT, PROTOCOL_VERSION, SERVICE_TYPE},
-    store::{Store, TrustedPeer},
+    store::{Store, StoredEvent, TrustedPeer},
 };
 
 const PLATFORM: &str = "desktop";
-const MAX_HISTORY: usize = 30;
+const MAX_EVENTS: usize = 100;
+/// Connection log entries expire after a day.
+const EVENT_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 
 // ---------- UI snapshot types ----------
 
@@ -68,10 +71,17 @@ pub struct UiDiscovered {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryItem {
-    direction: &'static str, // "in" | "out" | "info"
-    text: String,
-    device: String,
-    ts: i64,
+    pub id: String,
+    pub direction: &'static str, // "in" | "out" | "info"
+    pub text: String,
+    pub device: String,
+    pub ts: i64,
+}
+
+impl HistoryItem {
+    pub fn new(id: String, direction: &'static str, text: String, device: String, ts: i64) -> Self {
+        Self { id, direction, text, device, ts }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -82,7 +92,12 @@ pub struct UiState {
     connections: Vec<UiConn>,
     discovered: Vec<UiDiscovered>,
     trusted: Vec<TrustedPeer>,
+    /// Known devices the user disconnected.
+    paused: Vec<String>,
+    /// Clips sent and received (in memory).
     history: Vec<HistoryItem>,
+    /// Connection log, newest first, at most a day old.
+    events: Vec<HistoryItem>,
 }
 
 // ---------- internal state ----------
@@ -141,6 +156,8 @@ struct Inner {
     connecting: HashSet<String>,             // peer ids we're dialing
     seen_clips: VecDeque<String>,
     history: VecDeque<HistoryItem>,
+    events: VecDeque<HistoryItem>,
+    paused: HashSet<String>,
 }
 
 pub struct Engine {
@@ -149,6 +166,7 @@ pub struct Engine {
     me: Me,
     my_pub: String,
     store: Mutex<Store>,
+    clip_db: Mutex<ClipDb>,
     inner: Mutex<Inner>,
     clip_tx: Sender<ClipCmd>,
     pub auto_send: AtomicBool,
@@ -164,16 +182,29 @@ fn preview(s: &str) -> String {
 }
 
 impl Engine {
-    pub fn new(app: AppHandle, store: Store, identity: Identity, clip_tx: Sender<ClipCmd>) -> Arc<Self> {
+    pub fn new(app: AppHandle, store: Store, clip_db: ClipDb, identity: Identity, clip_tx: Sender<ClipCmd>) -> Arc<Self> {
         let me = Me { id: store.id().to_string(), name: store.name().to_string(), port: PORT };
         let my_pub = identity.public_b64();
+        let now = now_ms();
+        let inner = Inner {
+            events: store
+                .events()
+                .into_iter()
+                .filter(|e| now - e.ts < EVENT_TTL_MS)
+                .map(|e| HistoryItem::new(String::new(), "info", e.text, e.device, e.ts))
+                .collect(),
+            history: clip_db.all().into(),
+            paused: store.paused().into_iter().collect(),
+            ..Default::default()
+        };
         Arc::new(Self {
             app,
             identity,
             me,
             my_pub,
             store: Mutex::new(store),
-            inner: Mutex::new(Inner::default()),
+            clip_db: Mutex::new(clip_db),
+            inner: Mutex::new(inner),
             clip_tx,
             auto_send: AtomicBool::new(true),
         })
@@ -213,7 +244,12 @@ impl Engine {
             connections,
             discovered,
             trusted: self.store.lock().unwrap().trusted(),
+            paused: inner.paused.iter().cloned().collect(),
             history: inner.history.iter().cloned().collect(),
+            events: {
+                let now = now_ms();
+                inner.events.iter().filter(|e| now - e.ts < EVENT_TTL_MS).cloned().collect()
+            },
         }
     }
 
@@ -222,20 +258,27 @@ impl Engine {
     }
 
     fn log(&self, inner: &mut Inner, direction: &'static str, text: &str, device: &str) {
-        inner.history.push_front(HistoryItem {
-            direction,
-            text: preview(text),
-            device: device.to_string(),
-            ts: now_ms(),
-        });
-        // Clips and connection events are capped separately so a burst of
-        // reconnects can't push copied text out of the history.
-        let (mut clips, mut events) = (0usize, 0usize);
-        inner.history.retain(|h| {
-            let n = if h.direction == "info" { &mut events } else { &mut clips };
-            *n += 1;
-            *n <= MAX_HISTORY
-        });
+        let now = now_ms();
+        let item = HistoryItem::new(uuid::Uuid::new_v4().to_string(), direction, preview(text), device.to_string(), now);
+        if direction == "info" {
+            // Connection log: persisted, kept for a day, capped so a flapping
+            // link can't grow it forever.
+            inner.events.push_front(item);
+            inner.events.retain(|e| now - e.ts < EVENT_TTL_MS);
+            inner.events.truncate(MAX_EVENTS);
+            let stored = inner
+                .events
+                .iter()
+                .map(|e| StoredEvent { text: e.text.clone(), device: e.device.clone(), ts: e.ts })
+                .collect();
+            self.store.lock().unwrap().save_events(stored);
+        } else {
+            // Clips keep their full text: the history is searchable and copyable.
+            let clip = HistoryItem { text: text.to_string(), ..item };
+            self.clip_db.lock().unwrap().insert(&clip);
+            inner.history.push_front(clip);
+            inner.history.truncate(MAX_CLIPS);
+        }
     }
 
     // ---------- startup ----------
@@ -333,9 +376,19 @@ impl Engine {
 
     // ---------- connections ----------
 
+    /// Dials a discovered device. On its own (`manual` false) only known devices
+    /// the user hasn't disconnected are dialed; unknown ones wait for Pair.
     fn maybe_connect(self: &Arc<Self>, peer_id: &str) {
+        self.dial(peer_id, false)
+    }
+
+    fn dial(self: &Arc<Self>, peer_id: &str, manual: bool) {
+        let known = self.store.lock().unwrap().trusted().iter().any(|t| t.id == peer_id);
         let addrs = {
             let mut inner = self.inner.lock().unwrap();
+            if !manual && (!known || inner.paused.contains(peer_id)) {
+                return;
+            }
             let already = inner.connecting.contains(peer_id)
                 || inner.conns.values().any(|c| c.peer.as_ref().is_some_and(|p| p.id == peer_id));
             if already {
@@ -429,7 +482,18 @@ impl Engine {
             }
         }
 
-        self.inner.lock().unwrap().conns.remove(&conn_id);
+        // Still in the map means the other side (or the network) closed it, not us.
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let lost = inner
+                .conns
+                .remove(&conn_id)
+                .filter(|c| c.status() == "ready")
+                .and_then(|c| c.peer.map(|p| p.name));
+            if let Some(name) = &lost {
+                self.log(&mut inner, "info", "Disconnected", name);
+            }
+        }
         // give the writer a moment to flush a close frame
         let _ = tokio::time::timeout(Duration::from_millis(300), writer).await;
         self.emit();
@@ -447,6 +511,11 @@ impl Engine {
                 let trusted = self.store.lock().unwrap().is_trusted(&id, &pub_key);
 
                 let mut inner = self.inner.lock().unwrap();
+                if trusted && inner.paused.contains(&id) {
+                    // The user disconnected this device; it keeps dialing us, so turn it away.
+                    inner.conns.remove(&conn_id);
+                    return false;
+                }
                 let Some(this_initiator) = inner.conns.get(&conn_id).map(|c| c.initiator) else { return false };
 
                 // Duplicate-connection rule: keep the one dialed by the smaller id.
@@ -587,9 +656,55 @@ impl Engine {
         self.emit();
     }
 
-    pub fn forget_device(&self, peer_id: &str) {
-        self.store.lock().unwrap().remove_trusted(peer_id);
+    /// Pair with an unknown device found on the network.
+    pub fn pair_device(self: &Arc<Self>, peer_id: &str) {
+        self.dial(peer_id, true);
+    }
+
+    /// Reconnect a known device the user disconnected.
+    pub fn connect_device(self: &Arc<Self>, peer_id: &str) {
+        self.store.lock().unwrap().set_paused(peer_id, false);
+        self.inner.lock().unwrap().paused.remove(peer_id);
+        self.emit();
+        self.maybe_connect(peer_id);
+    }
+
+    /// Close the connection to a known device and keep it closed until `connect_device`.
+    pub fn disconnect_device(&self, peer_id: &str) {
+        self.store.lock().unwrap().set_paused(peer_id, true);
         let mut inner = self.inner.lock().unwrap();
+        inner.paused.insert(peer_id.to_string());
+        let ids: Vec<u64> = inner
+            .conns
+            .iter()
+            .filter(|(_, c)| c.peer.as_ref().is_some_and(|p| p.id == peer_id))
+            .map(|(id, _)| *id)
+            .collect();
+        let mut was_ready = None;
+        for id in ids {
+            if let Some(c) = inner.conns.remove(&id) {
+                if c.status() == "ready" {
+                    was_ready = c.peer.as_ref().map(|p| p.name.clone());
+                }
+                c.close();
+            }
+        }
+        if let Some(name) = was_ready {
+            self.log(&mut inner, "info", "Disconnected by you", &name);
+        }
+        drop(inner);
+        self.emit();
+    }
+
+    pub fn forget_device(&self, peer_id: &str) {
+        let name = self.store.lock().unwrap().trusted().into_iter().find(|t| t.id == peer_id).map(|t| t.name);
+        self.store.lock().unwrap().remove_trusted(peer_id);
+        self.store.lock().unwrap().set_paused(peer_id, false);
+        let mut inner = self.inner.lock().unwrap();
+        inner.paused.remove(peer_id);
+        if let Some(name) = name {
+            self.log(&mut inner, "info", "Forgotten", &name);
+        }
         let ids: Vec<u64> = inner
             .conns
             .iter()
@@ -603,6 +718,11 @@ impl Engine {
         }
         drop(inner);
         self.emit();
+    }
+
+    /// Copy an old clip to this computer's clipboard without sending it again.
+    pub fn copy_locally(&self, text: String) {
+        let _ = self.clip_tx.send(ClipCmd::Set(text));
     }
 
     pub fn request_send_now(&self) {

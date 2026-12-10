@@ -7,43 +7,115 @@ struct ContentView: View {
     @AppStorage(ClipboardSender.autoSendKey) private var autoSend = true
 
     @State private var tab = "clips"
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        TabView(selection: $tab) {
-            clipsTab
-                .tabItem { Label("Clips", systemImage: "doc.on.clipboard") }
-                .tag("clips")
-            DevicesView()
-                .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
-                .badge(engine.pendingApprovals)
-                .tag("devices")
+        Group {
+            if sizeClass == .regular {
+                // iPad: a sidebar and a centred column, like the desktop app,
+                // instead of a phone layout stretched across the screen.
+                NavigationSplitView(columnVisibility: $columns) {
+                    List(selection: Binding<String?>(get: { tab }, set: { if let t = $0 { tab = t } })) {
+                        Label("Clips", systemImage: "doc.on.clipboard").tag("clips")
+                        Label("Devices", systemImage: "laptopcomputer.and.iphone")
+                            .badge(engine.pendingApprovals)
+                            .tag("devices")
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(Theme.card.opacity(0.5))
+                    .navigationTitle("Clip It")
+                } detail: {
+                    if tab == "devices" { DevicesView(wide: true) } else { clipsTab }
+                }
+                .navigationSplitViewStyle(.balanced)
+            } else {
+                TabView(selection: $tab) {
+                    clipsTab
+                        .tabItem { Label("Clips", systemImage: "doc.on.clipboard") }
+                        .tag("clips")
+                    DevicesView()
+                        .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
+                        .badge(engine.pendingApprovals)
+                        .tag("devices")
+                }
+            }
         }
         // A pairing request needs the user, so bring them to it.
         .onChange(of: engine.pendingApprovals) { count in
             if count > 0 { tab = "devices" }
         }
+        .onChange(of: engine.notice) { notice in
+            if let notice { show(notice.text) }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(toast)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.thinMaterial, in: Capsule())
+                    .padding(.bottom, 64) // above the tab bar
+                    .transition(.opacity)
+            }
+        }
+        .tint(Theme.aqua)
+        .preferredColorScheme(.dark)
+    }
+
+    // Composer and history search/filter state.
+    @State private var draft = ""
+    @State private var query = ""
+    @State private var showFilter: String = "all"   // all, in, out
+    @State private var deviceFilter: String = ""     // "" = any device
+    @State private var newestFirst = true
+    @FocusState private var composerFocused: Bool
+
+    private var filtering: Bool { showFilter != "all" || !deviceFilter.isEmpty || !newestFirst }
+
+    private var clipDevices: [String] {
+        Array(Set(engine.clips.flatMap { $0.device.components(separatedBy: ", ") })).sorted()
+    }
+
+    private var shownClips: [HistoryItem] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let out = engine.clips.filter { h in
+            (showFilter == "all" || h.direction == showFilter)
+                && (deviceFilter.isEmpty || h.device.components(separatedBy: ", ").contains(deviceFilter))
+                && (q.isEmpty || h.text.localizedCaseInsensitiveContains(q) || h.device.localizedCaseInsensitiveContains(q))
+        }
+        return newestFirst ? out : out.reversed()
     }
 
     private var clipsTab: some View {
         NavigationStack {
             List {
                 Section {
-                    // PasteButton reads the clipboard without the "Allow Paste" prompt.
-                    PasteButton(payloadType: String.self) { strings in
-                        DispatchQueue.main.async {
-                            ClipboardSender.shared.sendFromPasteButton(strings.first ?? "")
-                        }
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    Toggle("Send clipboard when Clip It opens", isOn: $autoSend)
+                    composer
                 } footer: {
-                    Text(autoSend
-                         ? "New clipboard text goes out as soon as you open Clip It. Paste sends it again. Clips from your other devices land on this clipboard while Clip It is open."
-                         : "Tap Paste to send your clipboard. Clips from your other devices land on this clipboard while Clip It is open.")
+                    Text("Type or paste anything, edit it, then tap the arrow to send it to your connected devices.")
                 }
+                .listRowBackground(Theme.card)
 
                 Section {
+                    if engine.clips.isEmpty {
+                        Text("Clips you send and receive show up here.").font(.footnote).foregroundStyle(.secondary)
+                    } else if shownClips.isEmpty {
+                        Text("No clips match.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(shownClips) { ClipRow(item: $0) }
+                } header: {
+                    HStack {
+                        Text(query.isEmpty && !filtering ? "Recent" : "\(shownClips.count) of \(engine.clips.count) clips")
+                        Spacer()
+                        if !query.isEmpty || filtering {
+                            Button("Clear") { query = ""; showFilter = "all"; deviceFilter = ""; newestFirst = true }
+                                .font(.caption).textCase(nil)
+                        }
+                    }
+                }
+                .listRowBackground(Theme.card)
+
+                Section {
+                    Toggle("Send clipboard when Clip It opens", isOn: $autoSend)
                     if autoSend {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Skip the paste prompt").bold()
@@ -64,29 +136,71 @@ struct ContentView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 2)
-                }
-
-                Section("Activity") {
-                    if engine.clips.isEmpty {
-                        Text("Clips you send and receive show up here.").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    ForEach(engine.clips) { ClipRow(item: $0) }
-                }
+                } header: { Text("Automatic sending") }
+                .listRowBackground(Theme.card)
             }
-            .navigationTitle("Clip It")
-            .onChange(of: engine.notice) { notice in
-                if let notice { show(notice.text) }
+            .searchable(text: $query, prompt: "Search clips")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { filterMenu }
             }
-            .safeAreaInset(edge: .bottom) {
-                if let toast {
-                    Text(toast)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.thinMaterial, in: Capsule())
-                        .padding(.bottom, 8)
-                        .transition(.opacity)
-                }
-            }
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .background(Theme.background)
+            .navigationTitle("Clips")
         }
+    }
+
+    /// Paste (no "Allow Paste" prompt), edit, send.
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            PasteButton(payloadType: String.self) { strings in
+                DispatchQueue.main.async { draft = strings.first ?? draft }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.capsule)
+            TextField("Type or paste text to send", text: $draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($composerFocused)
+                .padding(.vertical, 8)
+            Button {
+                ClipboardSender.shared.sendTyped(draft)
+                draft = ""
+                composerFocused = false
+            } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(draft.isEmpty ? Color.gray : Theme.aqua)
+            .disabled(draft.isEmpty)
+            .accessibilityLabel("Send")
+        }
+    }
+
+    /// Filters and sort live in one small menu: they're rarely needed.
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $showFilter) {
+                Text("All clips").tag("all")
+                Text("Received").tag("in")
+                Text("Sent").tag("out")
+            }
+            if !clipDevices.isEmpty {
+                Picker("Device", selection: $deviceFilter) {
+                    Text("Any device").tag("")
+                    ForEach(clipDevices, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
+            }
+            Picker("Sort", selection: $newestFirst) {
+                Text("Newest first").tag(true)
+                Text("Oldest first").tag(false)
+            }
+        } label: {
+            Image(systemName: filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityLabel("Filter and sort")
     }
 
     private func show(_ message: String) {

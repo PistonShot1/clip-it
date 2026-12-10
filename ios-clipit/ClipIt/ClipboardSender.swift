@@ -91,6 +91,19 @@ final class ClipboardSender {
         send(text, force: true)
     }
 
+    /// The user typed (or edited) text in the composer and tapped send.
+    func sendTyped(_ text: String) {
+        guard !text.isEmpty else { return }
+        send(text, force: true)
+    }
+
+    /// Copy an old clip back to this pasteboard without sending it again.
+    func copyLocally(_ text: String) {
+        UIPasteboard.general.string = text
+        noteReceived(text)
+        engine.announce("Copied")
+    }
+
     /// A clip from a peer was written to the pasteboard: don't send it back.
     func noteReceived(_ text: String) {
         defaults.set(UIPasteboard.general.changeCount, forKey: Self.changeCountKey)

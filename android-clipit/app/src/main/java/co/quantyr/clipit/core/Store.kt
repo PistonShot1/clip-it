@@ -10,6 +10,9 @@ import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.util.UUID
 
+/** Connection log entries expire after a day. */
+const val EVENT_TTL_MS = 24L * 60 * 60 * 1000
+
 data class TrustedPeer(val id: String, val name: String, val platform: String, val pub: String)
 
 /**
@@ -100,6 +103,33 @@ class Store(context: Context) {
 
     @Synchronized
     fun removeTrusted(peerId: String) = save(trusted().filter { it.id != peerId })
+
+    /** Known devices the user disconnected on purpose: not dialed, and refused if they dial us. */
+    @Synchronized
+    fun paused(): Set<String> = prefs.getStringSet("paused", emptySet())!!.toSet()
+
+    @Synchronized
+    fun setPaused(peerId: String, paused: Boolean) {
+        val next = if (paused) paused() + peerId else paused() - peerId
+        prefs.edit().putStringSet("paused", next).apply()
+    }
+
+    /** Connection log, kept for [EVENT_TTL_MS] so it survives the app being killed. */
+    @Synchronized
+    fun events(now: Long = System.currentTimeMillis()): List<HistoryItem> {
+        val arr = runCatching { JSONArray(prefs.getString("events", "[]")) }.getOrDefault(JSONArray())
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            HistoryItem("info", o.getString("text"), o.getString("device"), o.getLong("ts"))
+        }.filter { now - it.ts < EVENT_TTL_MS }
+    }
+
+    @Synchronized
+    fun saveEvents(list: List<HistoryItem>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("text", it.text).put("device", it.device).put("ts", it.ts)) }
+        prefs.edit().putString("events", arr.toString()).apply()
+    }
 
     private fun save(list: List<TrustedPeer>) {
         val arr = JSONArray()

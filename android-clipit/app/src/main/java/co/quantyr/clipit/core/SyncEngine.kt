@@ -21,6 +21,8 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "ClipIt"
+private const val MAX_EVENTS = 100
+private const val NOTICE_DELAY_MS = 10_000L
 
 enum class ConnStatus(val label: String) {
     HANDSHAKING("Connecting…"),
@@ -41,7 +43,13 @@ data class UiConn(
 
 data class UiDiscovered(val id: String, val name: String, val platform: String, val host: String)
 
-data class HistoryItem(val direction: String, val text: String, val device: String, val ts: Long)
+data class HistoryItem(
+    val direction: String,
+    val text: String,
+    val device: String,
+    val ts: Long,
+    val id: String = UUID.randomUUID().toString(),
+)
 
 data class UiState(
     val myId: String = "",
@@ -50,7 +58,12 @@ data class UiState(
     val connections: List<UiConn> = emptyList(),
     val discovered: List<UiDiscovered> = emptyList(),
     val trusted: List<TrustedPeer> = emptyList(),
+    /** Known devices the user disconnected; they stay disconnected until "Connect". */
+    val paused: Set<String> = emptySet(),
+    /** Clips sent and received, newest first (stored in SQLite). */
     val history: List<HistoryItem> = emptyList(),
+    /** Connection log, newest first, at most a day old. */
+    val events: List<HistoryItem> = emptyList(),
 )
 
 /**
@@ -92,12 +105,15 @@ object SyncEngine {
     private val connecting = HashSet<String>()
     private val seenClips = ArrayDeque<String>()
     private val history = ArrayDeque<HistoryItem>()
+    private val events = ArrayDeque<HistoryItem>()
+    private var paused: Set<String> = emptySet()
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
     private lateinit var appContext: Context
     private lateinit var store: Store
+    private lateinit var clipDb: ClipDb
     private var server: WebSocketServer? = null
     private var discovery: Discovery? = null
     private var scheduler: ScheduledExecutorService? = null
@@ -110,6 +126,10 @@ object SyncEngine {
         if (::store.isInitialized) return
         appContext = context.applicationContext
         store = Store(appContext)
+        events.addAll(store.events())
+        clipDb = ClipDb(appContext)
+        history.addAll(runCatching { clipDb.all() }.getOrDefault(emptyList()))
+        paused = store.paused()
         publish()
     }
 
@@ -196,7 +216,12 @@ object SyncEngine {
 
     // ---------------- connections ----------------
 
-    private fun maybeConnect(peerId: String) {
+    /**
+     * Dials a discovered device. On its own ([manual] false) only known devices the
+     * user hasn't disconnected are dialed; unknown ones wait for the user to tap Pair.
+     */
+    private fun maybeConnect(peerId: String, manual: Boolean = false) {
+        if (!manual && (peerId in paused || store.trusted().none { it.id == peerId })) return
         val target = synchronized(lock) {
             if (peerId in connecting || conns.values.any { it.peerId == peerId }) return
             val d = discovered.values.firstOrNull { it.id == peerId } ?: return
@@ -230,8 +255,20 @@ object SyncEngine {
     }
 
     private fun onSocketClosed(socket: WebSocket) {
-        synchronized(lock) { conns.remove(socket) }
+        val lost = synchronized(lock) { conns.remove(socket) }
+        // Removed by us (disconnect, forget, reject) means it isn't in the map any more.
+        if (lost != null && lost.status == ConnStatus.READY) {
+            val id = lost.peerId!!
+            val name = lost.peerName ?: "?"
+            log("info", "Disconnected", name)
+            // Wi-Fi blips reconnect within seconds; only tell the user if it stays down.
+            main.postDelayed({ if (!isReady(id) && id !in paused && store.trusted().any { it.id == id }) Notices.disconnected(appContext, id, name) }, NOTICE_DELAY_MS)
+        }
         publish()
+    }
+
+    private fun isReady(peerId: String) = synchronized(lock) {
+        conns.values.any { it.peerId == peerId && it.status == ConnStatus.READY }
     }
 
     private fun onSocketMessage(socket: WebSocket, text: String) {
@@ -246,6 +283,7 @@ object SyncEngine {
                     if (c.localTrust) connectedName = c.peerName
                 }
                 connectedName?.let { log("info", "Connected", it) }
+                synchronized(lock) { conns[socket]?.peerId }?.let { Notices.clear(appContext, it) }
                 publish()
             }
             Msg.PairReject -> socket.close()
@@ -262,6 +300,11 @@ object SyncEngine {
         }
         val code = Crypto.pairingCode(store.id, store.publicB64, hello.id, hello.pub)
         val trusted = store.isTrusted(hello.id, hello.pub)
+        if (trusted && hello.id in paused) {
+            // The user disconnected this device; it keeps dialing us, so turn it away.
+            synchronized(lock) { conns.remove(socket) }
+            socket.close(); publish(); return
+        }
 
         val toClose = mutableListOf<WebSocket>()
         var needsApproval = false
@@ -354,6 +397,33 @@ object SyncEngine {
         publish()
     }
 
+    /** Pair with an unknown device found on the network. */
+    fun pair(peerId: String) = maybeConnect(peerId, manual = true)
+
+    /** Reconnect a known device the user disconnected. */
+    fun connect(peerId: String) {
+        setPaused(peerId, false)
+        publish()
+        maybeConnect(peerId)
+    }
+
+    /** Close the connection to a known device and keep it closed until [connect]. */
+    fun disconnect(peerId: String) {
+        setPaused(peerId, true)
+        val closed = synchronized(lock) {
+            conns.values.filter { it.peerId == peerId }.onEach { conns.remove(it.socket) }
+        }
+        closed.forEach { runCatching { it.socket.close() } }
+        closed.firstOrNull { it.status == ConnStatus.READY }?.let { log("info", "Disconnected by you", it.peerName ?: "?") }
+        Notices.clear(appContext, peerId)
+        publish()
+    }
+
+    private fun setPaused(peerId: String, value: Boolean) {
+        synchronized(lock) { paused = if (value) paused + peerId else paused - peerId }
+        store.setPaused(peerId, value)
+    }
+
     fun rejectPair(connKey: Int) {
         val c = synchronized(lock) {
             conns.values.firstOrNull { System.identityHashCode(it.socket) == connKey }?.also { conns.remove(it.socket) }
@@ -364,7 +434,11 @@ object SyncEngine {
     }
 
     fun forget(peerId: String) {
+        val name = store.trusted().firstOrNull { it.id == peerId }?.name
         store.removeTrusted(peerId)
+        setPaused(peerId, false)
+        Notices.clear(appContext, peerId)
+        name?.let { log("info", "Forgotten", it) }
         val toClose = synchronized(lock) {
             conns.values.filter { it.peerId == peerId }.onEach { conns.remove(it.socket) }
         }
@@ -378,14 +452,25 @@ object SyncEngine {
 
     private fun log(direction: String, text: String, device: String) {
         val preview = if (text.length > 200) text.take(200) + "…" else text
-        synchronized(lock) {
-            history.addFirst(HistoryItem(direction, preview, device, System.currentTimeMillis()))
-            // Clips and connection events are capped separately so reconnects can't push clips out.
-            val (events, clips) = history.partition { it.direction == "info" }
-            if (events.size > 30 || clips.size > 30) {
-                val keep = (events.take(30) + clips.take(30)).toSet()
-                history.retainAll { it in keep }
+        val now = System.currentTimeMillis()
+        val item = HistoryItem(direction, preview, device, now)
+        if (direction == "info") {
+            // Connection log: persisted, kept for a day, capped so a flapping link can't grow it forever.
+            val snapshot = synchronized(lock) {
+                events.addFirst(item)
+                events.removeAll { now - it.ts >= EVENT_TTL_MS }
+                while (events.size > MAX_EVENTS) events.removeLast()
+                events.toList()
             }
+            if (::store.isInitialized) io.execute { store.saveEvents(snapshot) }
+        } else {
+            // Clips keep their full text: the history is searchable and copyable.
+            val clip = item.copy(text = text)
+            synchronized(lock) {
+                history.addFirst(clip)
+                while (history.size > ClipDb.MAX_CLIPS) history.removeLast()
+            }
+            if (::clipDb.isInitialized) io.execute { runCatching { clipDb.insert(clip) } }
         }
     }
 
@@ -409,7 +494,9 @@ object SyncEngine {
                 },
                 discovered = discovered.values.toList(),
                 trusted = store.trusted(),
+                paused = paused,
                 history = history.toList(),
+                events = System.currentTimeMillis().let { now -> events.filter { now - it.ts < EVENT_TTL_MS } },
             )
         }
         _state.value = snapshot

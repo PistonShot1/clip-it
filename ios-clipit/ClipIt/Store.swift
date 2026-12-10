@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 import UIKit
+import SQLite3
 
 struct TrustedPeer: Codable, Identifiable, Equatable {
     let id: String
@@ -84,6 +85,42 @@ final class Store {
         save(trusted.filter { $0.id != id })
     }
 
+    // MARK: - Disconnected devices and connection log
+
+    /// Known devices the user disconnected: not dialed, and turned away if they dial us.
+    var paused: Set<String> {
+        Set(defaults.stringArray(forKey: "paused") ?? [])
+    }
+
+    func setPaused(_ id: String, _ value: Bool) {
+        var set = paused
+        if value { set.insert(id) } else { set.remove(id) }
+        defaults.set(Array(set), forKey: "paused")
+    }
+
+    /// Connection log entries from the last day, newest first.
+    func events(now: Date = Date()) -> [HistoryItem] {
+        guard let data = defaults.data(forKey: "events"),
+              let list = try? JSONDecoder().decode([StoredEvent].self, from: data) else { return [] }
+        return list
+            .filter { now.timeIntervalSince($0.date) < Store.eventTTL }
+            .map { HistoryItem(direction: "info", text: $0.text, device: $0.device, date: $0.date) }
+    }
+
+    func saveEvents(_ list: [HistoryItem]) {
+        let stored = list.map { StoredEvent(text: $0.text, device: $0.device, date: $0.date) }
+        defaults.set(try? JSONEncoder().encode(stored), forKey: "events")
+    }
+
+    /// Connection log entries expire after a day.
+    static let eventTTL: TimeInterval = 24 * 60 * 60
+
+    private struct StoredEvent: Codable {
+        let text: String
+        let device: String
+        let date: Date
+    }
+
     private func save(_ list: [TrustedPeer]) {
         defaults.set(try? JSONEncoder().encode(list), forKey: "trusted")
     }
@@ -117,5 +154,66 @@ private enum Keychain {
         // unlocking again; never leaves this device.
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+/// Clip history (sent and received) in the system SQLite, in Application Support.
+final class ClipDB {
+    static let maxClips = 1000
+    private var db: OpaquePointer?
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self) // SQLITE_TRANSIENT
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let path = dir.appendingPathComponent("clips.sqlite").path
+        guard sqlite3_open(path, &db) == SQLITE_OK else { db = nil; return }
+        exec("""
+            CREATE TABLE IF NOT EXISTS clips (
+                id TEXT PRIMARY KEY,
+                direction TEXT NOT NULL,
+                text TEXT NOT NULL,
+                device TEXT NOT NULL,
+                ts REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS clips_ts ON clips(ts);
+            """)
+    }
+
+    deinit { sqlite3_close(db) }
+
+    /// Newest first.
+    func all() -> [HistoryItem] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT id, direction, text, device, ts FROM clips ORDER BY ts DESC LIMIT \(Self.maxClips)", -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var out: [HistoryItem] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let col = { (i: Int32) in String(cString: sqlite3_column_text(stmt, i)) }
+            out.append(HistoryItem(
+                id: UUID(uuidString: col(0)) ?? UUID(),
+                direction: col(1), text: col(2), device: col(3),
+                date: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
+            ))
+        }
+        return out
+    }
+
+    func insert(_ item: HistoryItem) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO clips (id, direction, text, device, ts) VALUES (?, ?, ?, ?, ?)", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, item.id.uuidString, -1, Self.transient)
+        sqlite3_bind_text(stmt, 2, item.direction, -1, Self.transient)
+        sqlite3_bind_text(stmt, 3, item.text, -1, Self.transient)
+        sqlite3_bind_text(stmt, 4, item.device, -1, Self.transient)
+        sqlite3_bind_double(stmt, 5, item.date.timeIntervalSince1970)
+        sqlite3_step(stmt)
+        // Keep the newest maxClips.
+        exec("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY ts DESC LIMIT \(Self.maxClips))")
+    }
+
+    private func exec(_ sql: String) {
+        sqlite3_exec(db, sql, nil, nil, nil)
     }
 }

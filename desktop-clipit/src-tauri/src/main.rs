@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod clipboard;
+mod clipdb;
 mod crypto;
 mod engine;
 mod protocol;
@@ -33,6 +34,31 @@ fn forget_device(engine: State<'_, Arc<Engine>>, peer_id: String) {
 }
 
 #[tauri::command]
+fn pair_device(engine: State<'_, Arc<Engine>>, peer_id: String) {
+    engine.pair_device(&peer_id);
+}
+
+#[tauri::command]
+fn connect_device(engine: State<'_, Arc<Engine>>, peer_id: String) {
+    engine.connect_device(&peer_id);
+}
+
+#[tauri::command]
+fn disconnect_device(engine: State<'_, Arc<Engine>>, peer_id: String) {
+    engine.disconnect_device(&peer_id);
+}
+
+#[tauri::command]
+fn send_text(engine: State<'_, Arc<Engine>>, text: String) {
+    engine.broadcast(text);
+}
+
+#[tauri::command]
+fn copy_text(engine: State<'_, Arc<Engine>>, text: String) {
+    engine.copy_locally(text);
+}
+
+#[tauri::command]
 fn send_clipboard_now(engine: State<'_, Arc<Engine>>) {
     engine.request_send_now();
 }
@@ -47,9 +73,10 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            let clip_db = clipdb::ClipDb::open(&data_dir);
             let (store, identity) = store::Store::load(data_dir);
             let (clip_tx, clip_rx) = mpsc::channel();
-            let engine = Engine::new(app.handle().clone(), store, identity, clip_tx);
+            let engine = Engine::new(app.handle().clone(), store, clip_db, identity, clip_tx);
             app.manage(engine.clone());
             clipboard::spawn(engine.clone(), clip_rx);
             engine.start();
@@ -60,7 +87,12 @@ fn main() {
             accept_pair,
             reject_pair,
             forget_device,
+            pair_device,
+            connect_device,
+            disconnect_device,
             send_clipboard_now,
+            send_text,
+            copy_text,
             set_auto_send
         ])
         .run(tauri::generate_context!())

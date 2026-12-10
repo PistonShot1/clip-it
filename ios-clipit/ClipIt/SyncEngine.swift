@@ -40,7 +40,7 @@ struct Notice: Equatable {
 }
 
 struct HistoryItem: Identifiable {
-    let id = UUID()
+    var id = UUID()
     let direction: String // "in" | "out" | "info"
     let text: String
     let device: String
@@ -60,12 +60,18 @@ final class SyncEngine: ObservableObject {
     @Published private(set) var connections: [UiConn] = []
     @Published private(set) var discovered: [DiscoveredPeer] = []
     @Published private(set) var trusted: [TrustedPeer] = []
+    /// Clips sent and received, newest first (stored in SQLite).
     @Published private(set) var history: [HistoryItem] = []
+    /// Connection log, newest first, kept for a day across launches.
+    @Published private(set) var events: [HistoryItem] = []
+    /// Known devices the user disconnected; they stay disconnected until `connect`.
+    @Published private(set) var paused: Set<String> = []
     @Published private(set) var running = false
     /// Short status for the toast (e.g. "Sent to 1 device").
     @Published private(set) var notice: Notice?
 
     let store = Store()
+    private let clipDB = ClipDB()
 
     private final class Conn {
         let uid = UUID()
@@ -104,6 +110,9 @@ final class SyncEngine: ObservableObject {
 
     private init() {
         trusted = store.trusted
+        events = store.events()
+        paused = store.paused
+        history = clipDB.all()
     }
 
     // MARK: - Lifecycle
@@ -181,13 +190,19 @@ final class SyncEngine: ObservableObject {
         retryConnects()
     }
 
+    /// Dials known devices the user hasn't disconnected. Unknown ones wait for Pair.
     private func retryConnects() {
-        for d in discovered {
-            let alreadyConnected = conns.values.contains { $0.peerId == d.peerId }
-            if alreadyConnected || connecting.contains(d.peerId) { continue }
-            connecting.insert(d.peerId)
-            attach(NWConnection(to: d.endpoint, using: Self.wsParameters()), initiator: true, peerIdHint: d.peerId)
+        let known = Set(store.trusted.map(\.id))
+        for d in discovered where known.contains(d.peerId) && !paused.contains(d.peerId) {
+            dial(d)
         }
+    }
+
+    private func dial(_ d: DiscoveredPeer) {
+        let alreadyConnected = conns.values.contains { $0.peerId == d.peerId }
+        if alreadyConnected || connecting.contains(d.peerId) { return }
+        connecting.insert(d.peerId)
+        attach(NWConnection(to: d.endpoint, using: Self.wsParameters()), initiator: true, peerIdHint: d.peerId)
     }
 
     // MARK: - Connections
@@ -209,7 +224,10 @@ final class SyncEngine: ObservableObject {
             case .failed, .cancelled:
                 self.pending.removeValue(forKey: key)
                 if let hint = peerIdHint { self.connecting.remove(hint) }
-                if self.conns.removeValue(forKey: key) != nil { self.refresh() }
+                if let lost = self.conns.removeValue(forKey: key) {
+                    self.peerLost(lost)
+                    self.refresh()
+                }
             case .waiting:
                 // e.g. connection refused: give up now, the retry timer will try again
                 nw.cancel()
@@ -239,6 +257,20 @@ final class SyncEngine: ObservableObject {
         let meta = NWProtocolWebSocket.Metadata(opcode: .text)
         let context = NWConnection.ContentContext(identifier: "clipit", metadata: [meta])
         conn.nw.send(content: msg.json(), contentContext: context, isComplete: true, completion: .contentProcessed { _ in })
+    }
+
+    /// A ready connection dropped without us closing it: log it, and tell the user
+    /// if the device hasn't come back after a few seconds (Wi-Fi blips do).
+    private func peerLost(_ c: Conn) {
+        guard c.status == .ready, let id = c.peerId, running else { return }
+        let name = c.peerName ?? "?"
+        log("info", "Disconnected", name)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.running, !self.paused.contains(id),
+                  self.store.trusted.contains(where: { $0.id == id }),
+                  !self.conns.values.contains(where: { $0.peerId == id && $0.status == .ready }) else { return }
+            self.announce("\(name) disconnected")
+        }
     }
 
     private func close(_ key: ObjectIdentifier) {
@@ -272,6 +304,10 @@ final class SyncEngine: ObservableObject {
             conn.key = sessionKey
             conn.code = Crypto.pairingCode(myId: store.id, myPubB64: store.publicB64, peerId: id, peerPubB64: pub)
             conn.localTrust = store.isTrusted(id: id, pub: pub)
+            if conn.localTrust && paused.contains(id) {
+                // The user disconnected this device; it keeps dialing us, so turn it away.
+                close(key); refresh(); return
+            }
             if conn.localTrust {
                 send(.pairAccept, on: conn)
             } else {
@@ -391,7 +427,40 @@ final class SyncEngine: ObservableObject {
         }
     }
 
+    /// Pair with an unknown device found on the network.
+    func pair(_ peerId: String) {
+        guard let d = discovered.first(where: { $0.peerId == peerId }) else { return }
+        dial(d)
+    }
+
+    /// Reconnect a known device the user disconnected.
+    func connect(_ peerId: String) {
+        setPaused(peerId, false)
+        retryConnects()
+        refresh()
+    }
+
+    /// Close the connection to a known device and keep it closed until `connect`.
+    func disconnect(_ peerId: String) {
+        setPaused(peerId, true)
+        let keys = conns.filter { $0.value.peerId == peerId }
+        if let ready = keys.values.first(where: { $0.status == .ready }) {
+            log("info", "Disconnected by you", ready.peerName ?? "?")
+        }
+        keys.keys.forEach { close($0) }
+        refresh()
+    }
+
+    private func setPaused(_ id: String, _ value: Bool) {
+        if value { paused.insert(id) } else { paused.remove(id) }
+        store.setPaused(id, value)
+    }
+
     func forget(_ peerId: String) {
+        if let name = store.trusted.first(where: { $0.id == peerId })?.name {
+            log("info", "Forgotten", name)
+        }
+        setPaused(peerId, false)
         store.removeTrusted(id: peerId)
         conns.filter { $0.value.peerId == peerId }.keys.forEach { close($0) }
         refresh()
@@ -408,12 +477,17 @@ final class SyncEngine: ObservableObject {
 
     private func log(_ direction: String, _ text: String, _ device: String) {
         let preview = text.count > 200 ? String(text.prefix(200)) + "…" : text
-        history.insert(HistoryItem(direction: direction, text: preview, device: device, date: Date()), at: 0)
-        // Cap clips and connection events separately so reconnects can't push clips out.
-        var clips = 0, events = 0
-        history = history.filter { h in
-            if h.direction == "info" { events += 1; return events <= 30 }
-            clips += 1; return clips <= 30
+        let now = Date()
+        let item = HistoryItem(direction: direction, text: preview, device: device, date: now)
+        if direction == "info" {
+            // Connection log: persisted, kept for a day, capped so a flapping link can't grow it forever.
+            events = Array(([item] + events).filter { now.timeIntervalSince($0.date) < Store.eventTTL }.prefix(100))
+            store.saveEvents(events)
+        } else {
+            // Clips keep their full text: the history is searchable and copyable.
+            let clip = HistoryItem(direction: direction, text: text, device: device, date: now)
+            history = Array(([clip] + history).prefix(ClipDB.maxClips))
+            clipDB.insert(clip)
         }
     }
 
