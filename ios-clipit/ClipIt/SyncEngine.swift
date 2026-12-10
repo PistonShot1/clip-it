@@ -409,7 +409,12 @@ final class SyncEngine: ObservableObject {
     private func log(_ direction: String, _ text: String, _ device: String) {
         let preview = text.count > 200 ? String(text.prefix(200)) + "…" : text
         history.insert(HistoryItem(direction: direction, text: preview, device: device, date: Date()), at: 0)
-        if history.count > 30 { history.removeLast(history.count - 30) }
+        // Cap clips and connection events separately so reconnects can't push clips out.
+        var clips = 0, events = 0
+        history = history.filter { h in
+            if h.direction == "info" { events += 1; return events <= 30 }
+            clips += 1; return clips <= 30
+        }
     }
 
     private func refresh() {

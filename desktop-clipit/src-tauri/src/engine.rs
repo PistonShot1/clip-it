@@ -228,7 +228,14 @@ impl Engine {
             device: device.to_string(),
             ts: now_ms(),
         });
-        inner.history.truncate(MAX_HISTORY);
+        // Clips and connection events are capped separately so a burst of
+        // reconnects can't push copied text out of the history.
+        let (mut clips, mut events) = (0usize, 0usize);
+        inner.history.retain(|h| {
+            let n = if h.direction == "info" { &mut events } else { &mut clips };
+            *n += 1;
+            *n <= MAX_HISTORY
+        });
     }
 
     // ---------- startup ----------

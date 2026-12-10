@@ -7,7 +7,6 @@ const STATUS_LABEL = {
   waiting_for_peer: "Waiting for other device",
   ready: "Connected",
 };
-const ARROW = { in: "↓ from", out: "↑ to", info: "•" };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -42,14 +41,62 @@ function render(s) {
     ? s.trusted.map((t) => `<div class="card row"><div><div class="name">${esc(t.name)}</div><div class="muted">${esc(t.platform)} · ${esc(t.id.slice(0, 8))}</div></div><button class="danger" data-forget="${esc(t.id)}">Forget</button></div>`).join("")
     : empty("None yet.");
 
-  $("history").innerHTML = s.history.length
-    ? s.history.map((h) => `<div class="card"><div class="muted">${ARROW[h.direction]} ${esc(h.device)} · ${new Date(h.ts).toLocaleTimeString()}</div>${h.direction === "info" ? `<div>${esc(h.text)}</div>` : `<div class="clip">${esc(h.text)}</div>`}</div>`).join("")
-    : empty("Copy something to send it to your paired devices.");
+  const clips = s.history.filter((h) => h.direction !== "info");
+  const events = s.history.filter((h) => h.direction === "info");
+  $("history").innerHTML = clips.length ? renderClips(clips) : empty("Nothing yet. Copy something to send it to your paired devices.");
+  $("events").innerHTML = events.length
+    ? events.map((h) => `<div class="event"><span class="event-text">${esc(h.text)}</span><span class="muted">${esc(h.device)} · ${timeOf(h.ts)}</span></div>`).join("")
+    : empty("No connection events yet.");
+
+  // Pairing needs the user's attention even while they're looking at clips.
+  const pending = s.connections.filter((c) => c.status === "needs_approval").length;
+  const badge = $("devices-badge");
+  badge.hidden = pending === 0;
+  badge.textContent = pending;
+  if (pending > lastPending) showTab("devices");
+  lastPending = pending;
+}
+
+let lastPending = 0;
+
+const timeOf = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+function dayLabel(ts) {
+  const d = new Date(ts), today = new Date();
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+function renderClips(clips) {
+  let out = "", day = null;
+  for (const h of clips) {
+    const label = dayLabel(h.ts);
+    if (label !== day) { out += `<div class="day">${label}</div>`; day = label; }
+    const incoming = h.direction === "in";
+    out += `
+      <article class="clip-card ${h.direction}">
+        <div class="clip-meta">
+          <span class="dir">${incoming ? "↓" : "↑"}</span>
+          <span>${incoming ? "From" : "To"} <strong>${esc(h.device)}</strong></span>
+          <span class="time">${timeOf(h.ts)}</span>
+        </div>
+        <div class="clip">${esc(h.text)}</div>
+      </article>`;
+  }
+  return out;
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tabs [data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll("main.tab").forEach((m) => (m.hidden = m.id !== `tab-${name}`));
 }
 
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!t) return;
+  if (t.dataset.tab) showTab(t.dataset.tab);
   if (t.dataset.accept) invoke("accept_pair", { connId: Number(t.dataset.accept) });
   if (t.dataset.reject) invoke("reject_pair", { connId: Number(t.dataset.reject) });
   if (t.dataset.forget) invoke("forget_device", { peerId: t.dataset.forget });

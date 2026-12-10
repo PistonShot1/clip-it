@@ -18,27 +18,37 @@
     </label>
   </header>
 
-  <button id="send" class="primary">Send clipboard now</button>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="clips" class="active">Clips</button>
+    <button role="tab" data-tab="devices">Devices <span id="devices-badge" class="badge" hidden></span></button>
+  </nav>
 
-  <section>
-    <h2>Connections</h2>
-    <div id="connections" class="list"></div>
-  </section>
-
-  <section>
-    <h2>Nearby (same Wi-Fi)</h2>
-    <div id="discovered" class="list"></div>
-  </section>
-
-  <section>
-    <h2>Paired devices</h2>
-    <div id="trusted" class="list"></div>
-  </section>
-
-  <section>
-    <h2>Activity</h2>
+  <main id="tab-clips" class="tab">
+    <button id="send" class="primary">Send clipboard now</button>
     <div id="history" class="list"></div>
-  </section>
+  </main>
+
+  <main id="tab-devices" class="tab" hidden>
+    <section>
+      <h2>Connections</h2>
+      <div id="connections" class="list"></div>
+    </section>
+
+    <section>
+      <h2>Nearby (same Wi-Fi)</h2>
+      <div id="discovered" class="list"></div>
+    </section>
+
+    <section>
+      <h2>Paired devices</h2>
+      <div id="trusted" class="list"></div>
+    </section>
+
+    <section>
+      <h2>Connection log</h2>
+      <div id="events" class="list"></div>
+    </section>
+  </main>
 
   <script src="main.js"></script>
 </body>
