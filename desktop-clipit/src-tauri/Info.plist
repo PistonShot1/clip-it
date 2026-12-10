@@ -10,9 +10,10 @@
   <array>
     <string>_clipit._tcp</string>
   </array>
-  <!-- Clip It encrypts clips with standard algorithms (AES-GCM, ECDH). Answer the
-       export-compliance questions in App Store Connect for this build. -->
-  <key>ITSAppUsesNonExemptEncryption</key>
-  <true/>
+  <!-- No ITSAppUsesNonExemptEncryption key on purpose. The Mac app encrypts clips with
+       standard algorithms (AES-GCM, P-256 ECDH) from Rust crates, not Apple's OS crypto, so it
+       is not "exempt" the way the iOS build is. `true` without an ITSEncryptionExportComplianceCode
+       makes altool reject the upload (ITMS-90592). Leaving the key out lets the upload through;
+       answer the export-compliance questions for the build in App Store Connect instead. -->
 </dict>
 </plist>

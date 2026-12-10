@@ -135,10 +135,14 @@ App Store Connect needs that. Locally it defaults to a timestamp.
 
 ## 4. Before you submit for App Review
 
-- **Export compliance:** `Info.plist` sets `ITSAppUsesNonExemptEncryption = true`, because
-  clips are encrypted with AES-GCM/ECDH. App Store Connect will ask the export-compliance
-  questions for each build. Check Apple's guidance (or ask someone qualified) about which
-  answer fits. Many apps using standard algorithms qualify for an exemption.
+- **Export compliance:** the Mac `Info.plist` deliberately has no `ITSAppUsesNonExemptEncryption`
+  key. Clips are encrypted with standard AES-GCM / P-256 ECDH from Rust crates (not Apple's
+  CryptoKit), so the iOS-style "exempt" answer doesn't apply, and `true` without an
+  `ITSEncryptionExportComplianceCode` fails the upload with ITMS-90592. After each upload,
+  App Store Connect shows the build as "Missing Compliance": answer the questions there
+  (standard algorithms, not proprietary; France availability). If Apple later issues you an
+  export compliance code, add `ITSAppUsesNonExemptEncryption = true` plus
+  `ITSEncryptionExportComplianceCode = <code>` here and the questions stop.
 - **Local Network permission:** `Info.plist` includes `NSLocalNetworkUsageDescription`
   and `NSBonjourServices`, so macOS shows a proper prompt.
 - **Sandbox:** the App Store build only has `network.client` + `network.server`. Test the
