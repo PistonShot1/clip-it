@@ -18,7 +18,8 @@ name: Release
 on:
   push:
     tags:
-      - "r[0-9]+.[0-9]+.[0-9]+"
+      - 'r[0-9]+.[0-9]+.[0-9]+'          # r1.2.3    -> version 1.2.3, build = run number
+      - 'r[0-9]+.[0-9]+.[0-9]+\+[0-9]+'  # r1.2.3+4  -> version 1.2.3, build 4 (re-upload, same version)
 
 permissions:
   contents: write # create the release and upload assets
@@ -38,9 +39,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
     steps:
       - id: v
-        run: echo "version=${TAG#r}" >> "$GITHUB_OUTPUT" # r1.2.3 -> 1.2.3
+        run: |
+          t="${TAG#r}"                       # 1.2.3 or 1.2.3+4
+          echo "version=${t%%+*}" >> "$GITHUB_OUTPUT"
+          if [[ "$t" == *+* ]]; then build="${t#*+}"; else build="$GITHUB_RUN_NUMBER"; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Version ${t%%+*}, build $build"
       - name: Create release (if it doesn't exist yet)
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || \
@@ -90,12 +97,15 @@ jobs:
   # ---------------------------------------------------------------- macOS: direct download (DMG)
   macos-dmg:
     needs: create-release
-    runs-on: macos-latest
+    # Xcode 27 image (macOS 27, arm64): App Store Connect requires the iOS/macOS 27 SDKs.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.create-release.outputs.version }}
       TAURI_CMD: tauri
       OUT_DIR: ${{ github.workspace }}/dist
     steps:
+      - name: Show Xcode version
+        run: xcodebuild -version && xcrun --show-sdk-version --sdk macosx
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -163,13 +173,16 @@ jobs:
   # ---------------------------------------------------------------- macOS: Mac App Store (.pkg)
   macos-app-store:
     needs: create-release
-    runs-on: macos-latest
+    # Xcode 27 image (macOS 27, arm64): App Store Connect requires the iOS/macOS 27 SDKs.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.create-release.outputs.version }}
-      BUILD_NUMBER: ${{ github.run_number }}
+      BUILD_NUMBER: ${{ needs.create-release.outputs.build }}
       TAURI_CMD: tauri
       OUT_DIR: ${{ github.workspace }}/dist
     steps:
+      - name: Show Xcode version
+        run: xcodebuild -version && xcrun --show-sdk-version --sdk macosx
       - name: Check App Store secrets
         id: check
         env:
@@ -263,11 +276,14 @@ jobs:
   # ---------------------------------------------------------------- iOS: TestFlight (.ipa)
   ios-testflight:
     needs: create-release
-    runs-on: macos-latest
+    # Xcode 27 image (macOS 27, arm64): App Store Connect requires the iOS/macOS 27 SDKs.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.create-release.outputs.version }}
-      BUILD_NUMBER: ${{ github.run_number }}
+      BUILD_NUMBER: ${{ needs.create-release.outputs.build }}
     steps:
+      - name: Show Xcode version
+        run: xcodebuild -version && xcrun --show-sdk-version --sdk iphoneos
       - name: Check iOS App Store secrets
         id: check
         env:
@@ -418,10 +434,10 @@ jobs:
         run: >
           ./gradlew assembleDebug --no-daemon
           -PversionName=${{ needs.create-release.outputs.version }}
-          -PversionCode=${{ github.run_number }}
+          -PversionCode=${{ needs.create-release.outputs.build }}
 
       - name: Upload APK to the release
         run: |
-          APK="clip-it-${TAG}-android.apk"
+          APK="clip-it-${TAG//+/-b}-android.apk"   # no "+" in asset names
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"
           gh release upload "$TAG" "$APK" --clobber
