@@ -18,19 +18,30 @@ targets:
       path: ClipIt/Info.plist
       properties:
         CFBundleDisplayName: Clip It
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconName: AppIcon
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        # iPhone stays portrait. iPad must list all four for multitasking (ITMS-90474).
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # Required for Bonjour + local connections (iOS 14+ Local Network privacy)
         NSLocalNetworkUsageDescription: Clip It finds your other devices on this Wi-Fi to sync your clipboard.
         NSBonjourServices: [_clipit._tcp]
-        # Standard crypto (AES-GCM/ECDH); answer export compliance in App Store Connect.
-        ITSAppUsesNonExemptEncryption: true
+        # All crypto (P-256 ECDH, HKDF, AES-GCM) goes through Apple's CryptoKit, i.e. the
+        # encryption built into the OS, which App Store Connect treats as exempt.
+        ITSAppUsesNonExemptEncryption: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: co.quantyr.clipit
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         # DEVELOPMENT_TEAM: ABCDE12345   # or pick your team in Xcode → Signing & Capabilities
   ClipItTests:
