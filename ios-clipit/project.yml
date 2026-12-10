@@ -13,7 +13,9 @@ targets:
   ClipIt:
     type: application
     platform: iOS
-    sources: [ClipIt]
+    sources: [ClipIt, Shared]
+    dependencies:
+      - target: ClipItControls
     info:
       path: ClipIt/Info.plist
       properties:
@@ -43,7 +45,31 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+        # Release CI signs manually and passes each target's profile name on the
+        # command line (CLIPIT_APP_PROFILE / CLIPIT_CONTROLS_PROFILE); empty locally.
+        PROVISIONING_PROFILE_SPECIFIER: $(CLIPIT_APP_PROFILE)
         # DEVELOPMENT_TEAM: ABCDE12345   # or pick your team in Xcode → Signing & Capabilities
+  # Control Center control (iOS 18+) that runs the Send Clipboard intent.
+  ClipItControls:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [Controls, Shared]
+    info:
+      path: Controls/Info.plist
+      properties:
+        CFBundleDisplayName: Clip It
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.quantyr.clipit.controls
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        PROVISIONING_PROFILE_SPECIFIER: $(CLIPIT_CONTROLS_PROFILE)
+        SKIP_INSTALL: YES
   ClipItTests:
     type: bundle.unit-test
     platform: iOS

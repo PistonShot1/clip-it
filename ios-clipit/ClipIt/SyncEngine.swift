@@ -34,6 +34,11 @@ struct DiscoveredPeer: Identifiable {
     let endpoint: NWEndpoint
 }
 
+struct Notice: Equatable {
+    let id = UUID()
+    let text: String
+}
+
 struct HistoryItem: Identifiable {
     let id = UUID()
     let direction: String // "in" | "out" | "info"
@@ -49,11 +54,16 @@ struct HistoryItem: Identifiable {
 /// iOS suspends the app in the background, so the app calls `start()` when it
 /// becomes active and `stop()` when it goes to the background.
 final class SyncEngine: ObservableObject {
+    /// One engine per process: shared by the UI and the App Intents.
+    static let shared = SyncEngine()
+
     @Published private(set) var connections: [UiConn] = []
     @Published private(set) var discovered: [DiscoveredPeer] = []
     @Published private(set) var trusted: [TrustedPeer] = []
     @Published private(set) var history: [HistoryItem] = []
     @Published private(set) var running = false
+    /// Short status for the toast (e.g. "Sent to 1 device").
+    @Published private(set) var notice: Notice?
 
     let store = Store()
 
@@ -90,8 +100,9 @@ final class SyncEngine: ObservableObject {
     private var pending: [ObjectIdentifier: NWConnection] = [:] // keeps not-yet-ready connections alive
     private var connecting: Set<String> = []
     private var seenClips: [String] = []
+    private var pendingSend: (text: String, completion: (Int) -> Void, timer: Timer)?
 
-    init() {
+    private init() {
         trusted = store.trusted
     }
 
@@ -132,6 +143,7 @@ final class SyncEngine: ObservableObject {
     }
 
     func stop() {
+        finishPendingSend(sent: 0)
         retryTimer?.invalidate(); retryTimer = nil
         browser?.cancel(); browser = nil
         listener?.cancel(); listener = nil
@@ -280,6 +292,8 @@ final class SyncEngine: ObservableObject {
                   !seenClips.contains(payload.id) else { return }
             remember(payload.id)
             UIPasteboard.general.string = payload.text
+            let text = payload.text
+            Task { @MainActor in ClipboardSender.shared.noteReceived(text) }
             log("in", payload.text, conn.peerName ?? "?")
         }
         refresh()
@@ -304,6 +318,56 @@ final class SyncEngine: ObservableObject {
         }
         refresh()
         return targets.count
+    }
+
+    /// Sends `text` as soon as a paired device is connected, waiting up to `timeout`
+    /// (right after the app opens, connections take a moment). Calls `completion`
+    /// once, with the number of devices it went to (0 = none connected in time).
+    func sendWhenReady(_ text: String, timeout: TimeInterval = 10, completion: @escaping (Int) -> Void) {
+        if readyCount > 0 { return completion(broadcast(text)) }
+        if store.trusted.isEmpty { return completion(0) }
+        if !running { start() }
+        finishPendingSend(sent: 0) // a newer clip replaces one still waiting
+        let timer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+            self?.finishPendingSend(sent: 0)
+        }
+        pendingSend = (text, completion, timer)
+    }
+
+    /// For App Intents running while the app is in the background: connects,
+    /// sends, and stops again if the app isn't on screen.
+    @MainActor
+    func sendInBackground(_ text: String, timeout: TimeInterval = 12) async -> Int {
+        let sent = await withCheckedContinuation { cont in
+            sendWhenReady(text, timeout: timeout) { cont.resume(returning: $0) }
+        }
+        if UIApplication.shared.applicationState == .background {
+            try? await Task.sleep(nanoseconds: 500_000_000) // let the frame go out
+            if UIApplication.shared.applicationState == .background { stop() }
+        }
+        return sent
+    }
+
+    static func resultMessage(_ sent: Int) -> String {
+        sent > 0 ? "Sent to \(sent) device\(sent == 1 ? "" : "s")" : "No paired device connected"
+    }
+
+    func announce(_ text: String) {
+        notice = Notice(text: text)
+    }
+
+    private func finishPendingSend(sent: Int) {
+        guard let p = pendingSend else { return }
+        pendingSend = nil
+        p.timer.invalidate()
+        p.completion(sent)
+    }
+
+    private func flushPendingSendIfReady() {
+        guard let p = pendingSend, readyCount > 0 else { return }
+        pendingSend = nil
+        p.timer.invalidate()
+        p.completion(broadcast(p.text))
     }
 
     func accept(_ uid: UUID) {
@@ -363,5 +427,6 @@ final class SyncEngine: ObservableObject {
             }
             .sorted { ($0.name ?? "") < ($1.name ?? "") }
         trusted = store.trusted
+        flushPendingSendIfReady()
     }
 }

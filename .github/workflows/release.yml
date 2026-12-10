@@ -290,11 +290,12 @@ jobs:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
           DIST: ${{ secrets.APPLE_DISTRIBUTION_P12 }}
           PROF: ${{ secrets.APPLE_IOS_APPSTORE_PROFILE }}
+          CONTROLS_PROF: ${{ secrets.APPLE_IOS_CONTROLS_APPSTORE_PROFILE }}
         run: |
-          if [ -n "$TEAM" ] && [ -n "$DIST" ] && [ -n "$PROF" ]; then
+          if [ -n "$TEAM" ] && [ -n "$DIST" ] && [ -n "$PROF" ] && [ -n "$CONTROLS_PROF" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::iOS App Store secrets not set — skipping the iOS build"
+            echo "::notice::iOS App Store secrets not set (APPLE_TEAM_ID, APPLE_DISTRIBUTION_P12, APPLE_IOS_APPSTORE_PROFILE, APPLE_IOS_CONTROLS_APPSTORE_PROFILE) — skipping the iOS build"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -308,12 +309,13 @@ jobs:
           brew install xcodegen
           xcodegen
 
-      - name: Import distribution certificate and iOS profile
+      - name: Import distribution certificate and iOS profiles
         if: steps.check.outputs.enabled == 'true'
         env:
           DIST_P12: ${{ secrets.APPLE_DISTRIBUTION_P12 }}
           DIST_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
           PROFILE: ${{ secrets.APPLE_IOS_APPSTORE_PROFILE }}
+          CONTROLS_PROFILE: ${{ secrets.APPLE_IOS_CONTROLS_APPSTORE_PROFILE }}
         run: |
           KC="$RUNNER_TEMP/ios.keychain-db"; KC_PASS="$(openssl rand -hex 24)"
           security create-keychain -p "$KC_PASS" "$KC"
@@ -326,16 +328,21 @@ jobs:
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           security find-identity -v -p codesigning "$KC"
 
-          PP="$RUNNER_TEMP/ios.mobileprovision"
-          echo "$PROFILE" | base64 --decode > "$PP"
-          security cms -D -i "$PP" > "$RUNNER_TEMP/profile.plist"
-          UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")"
-          NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")"
-          # Xcode 16+ reads the first folder, older Xcode the second.
-          for d in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
-            mkdir -p "$d" && cp "$PP" "$d/$UUID.mobileprovision"
-          done
-          echo "IOS_PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
+          # Installs a base64 profile and prints its name.
+          install_profile() {
+            local pp="$RUNNER_TEMP/$1.mobileprovision"
+            printf '%s' "$2" | base64 --decode > "$pp"
+            security cms -D -i "$pp" > "$RUNNER_TEMP/$1.plist"
+            local uuid; uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/$1.plist")"
+            # Xcode 16+ reads the first folder, older Xcode the second.
+            for d in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$d" && cp "$pp" "$d/$uuid.mobileprovision"
+            done
+            /usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/$1.plist"
+          }
+          # App (co.quantyr.clipit) and Control Center extension (co.quantyr.clipit.controls)
+          echo "IOS_PROFILE_NAME=$(install_profile ios "$PROFILE")" >> "$GITHUB_ENV"
+          echo "IOS_CONTROLS_PROFILE_NAME=$(install_profile ios-controls "$CONTROLS_PROFILE")" >> "$GITHUB_ENV"
 
       - name: Archive
         if: steps.check.outputs.enabled == 'true'
@@ -350,7 +357,8 @@ jobs:
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_NAME"
+            CLIPIT_APP_PROFILE="$IOS_PROFILE_NAME" \
+            CLIPIT_CONTROLS_PROFILE="$IOS_CONTROLS_PROFILE_NAME"
 
       - name: Export .ipa
         if: steps.check.outputs.enabled == 'true'
@@ -368,7 +376,10 @@ jobs:
             <key>signingStyle</key><string>manual</string>
             <key>signingCertificate</key><string>Apple Distribution</string>
             <key>provisioningProfiles</key>
-            <dict><key>co.quantyr.clipit</key><string>${IOS_PROFILE_NAME}</string></dict>
+            <dict>
+              <key>co.quantyr.clipit</key><string>${IOS_PROFILE_NAME}</string>
+              <key>co.quantyr.clipit.controls</key><string>${IOS_CONTROLS_PROFILE_NAME}</string>
+            </dict>
             <key>uploadSymbols</key><true/>
           </dict>
           </plist>
@@ -407,7 +418,7 @@ jobs:
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/ios.keychain-db" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP"/ios.mobileprovision "$RUNNER_TEMP"/profile.plist ~/.appstoreconnect/private_keys/AuthKey_*.p8
+          rm -f "$RUNNER_TEMP"/ios*.mobileprovision "$RUNNER_TEMP"/ios*.plist ~/.appstoreconnect/private_keys/AuthKey_*.p8
 
   # ---------------------------------------------------------------- Android
   android:

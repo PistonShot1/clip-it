@@ -114,6 +114,9 @@ gh secret set APPLE_APPSTORE_PROFILE            < <(base64 -i ClipIt_AppStore.pr
 
 # iOS (TestFlight) — reuses APPLE_TEAM_ID, APPLE_DISTRIBUTION_P12(+_PASSWORD) and the API key
 gh secret set APPLE_IOS_APPSTORE_PROFILE        < <(base64 -i ClipIt_iOS_AppStore.mobileprovision)
+# The iOS app embeds a Control Center extension with its own bundle id
+# (co.quantyr.clipit.controls), so it needs its own App Store profile too.
+gh secret set APPLE_IOS_CONTROLS_APPSTORE_PROFILE < <(base64 -i ClipIt_iOS_Controls_AppStore.mobileprovision)
 
 # Optional: also upload every tagged build to App Store Connect / TestFlight
 gh variable set APP_STORE_UPLOAD --body true
@@ -128,7 +131,7 @@ What each set of secrets enables in `.github/workflows/release.yml`:
 | Developer ID + API key | **signed, notarized, stapled DMG** |
 | + App Store set | also a signed `.pkg` attached to the release |
 | + `APP_STORE_UPLOAD=true` | `.pkg` also uploaded to App Store Connect |
-| + APPLE_IOS_APPSTORE_PROFILE | iOS .ipa built; uploaded to TestFlight when APP_STORE_UPLOAD=true |
+| + APPLE_IOS_APPSTORE_PROFILE and APPLE_IOS_CONTROLS_APPSTORE_PROFILE | iOS .ipa built; uploaded to TestFlight when APP_STORE_UPLOAD=true |
 
 The build number (`CFBundleVersion`) is the GitHub run number, so it always increases.
 App Store Connect needs that. Locally it defaults to a timestamp.

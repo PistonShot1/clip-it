@@ -2,8 +2,14 @@ import SwiftUI
 
 @main
 struct ClipItApp: App {
-    @StateObject private var engine = SyncEngine()
+    @ObservedObject private var engine = SyncEngine.shared
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // The Send Clipboard intent (Shortcuts, Siri, Action Button, Control Center)
+        // opens the app and asks for a send.
+        SendClipboardHook.run = { ClipboardSender.shared.requestSend() }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -12,7 +18,9 @@ struct ClipItApp: App {
         }
         .onChange(of: scenePhase) { phase in
             switch phase {
-            case .active: engine.start()
+            case .active:
+                engine.start()
+                ClipboardSender.shared.appBecameActive()
             case .background: engine.stop() // iOS suspends us anyway; reconnect on return
             default: break
             }

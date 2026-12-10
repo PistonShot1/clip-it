@@ -12,10 +12,14 @@ ios-clipit/
 │   ├── ClipItApp.swift      # app entry; starts/stops sync with the app lifecycle
 │   ├── ContentView.swift    # SwiftUI screen (PasteButton, pairing, devices, activity)
 │   ├── SyncEngine.swift     # listener, browser, connections, pairing, clip routing
+│   ├── ClipboardSender.swift # auto-send on open, PasteButton, Send Clipboard intent
+│   ├── AppIntents.swift     # Send Text intent (background) + Siri/Action Button shortcuts
 │   ├── Crypto.swift         # P-256 ECDH, HKDF, AES-256-GCM, pairing code
 │   ├── Protocol.swift       # JSON messages
 │   └── Store.swift          # identity + paired devices (UserDefaults)
-└── ClipItTests/CryptoVectorsTests.swift   # cross-platform crypto vectors
+├── Shared/SendClipboardIntent.swift  # in both the app and the extension
+├── Controls/                # Control Center control (iOS 18+ widget extension)
+└── ClipItTests/             # crypto vectors + clipboard send rules
 ```
 
 ## Requirements
@@ -62,22 +66,30 @@ Re-run `xcodegen` whenever you add or remove source files.
    then tap **Accept** on both.
 3. **Other device → iPhone:** while Clip It is open, received clips go straight onto the
    iPhone clipboard.
-4. **iPhone → other devices:** tap the **Paste** button. It's Apple's `PasteButton`, so
-   there's no "Allow Paste" prompt.
+4. **iPhone → other devices:** open Clip It. If the clipboard changed since last time,
+   it goes out as soon as a paired device connects (turn this off with *Send clipboard
+   when Clip It opens*). iOS asks "Allow Paste?" each time unless you set
+   *Settings → Clip It → Paste from Other Apps → Allow*. The **Paste** button
+   (Apple's `PasteButton`, no prompt) still works as a fallback.
+5. **One tap:** the **Send Clipboard** action is on the Action Button, Control Center
+   (iOS 18+), Siri ("Send clipboard with Clip It") and Shortcuts. It opens Clip It,
+   which sends and shows the result.
+6. **Without opening the app:** in Shortcuts, make *Get Clipboard → Send Text (Clip It)*.
+   Clip It runs in the background, connects, sends and disconnects. Turn on *Show in
+   Share Sheet* (input: Text) to share selected text from any app.
 
 ## iOS limitations (by design, not bugs)
 
 - **Foreground only.** iOS suspends apps in the background and closes their sockets,
   so sync pauses when you leave the app and reconnects (in about a second) when you come
   back. Paired devices are remembered.
-- **No automatic clipboard watching.** iOS doesn't let apps observe the clipboard, and
-  reading it triggers a privacy prompt, which is why sending goes through the Paste button.
-
-Good v2 options for iOS:
-
-- A **Share Extension** ("Share → Clip It" from any app)
-- An **App Intent / Shortcuts action** ("Send clipboard to my Mac"), which can go on the
-  Action Button or Back Tap
+- **No background clipboard reads.** iOS only lets an app read the clipboard while
+  it's in the foreground (background reads return nil), which is why **Send Clipboard**
+  opens the app. Only Shortcuts' own *Get Clipboard* can read it in the background, so
+  *Get Clipboard → Send Text* is the way to send without opening Clip It.
+- **Paste prompt.** Reading the clipboard shows "Allow Paste?" unless the user picks
+  *Allow* under *Paste from Other Apps*. Clip It only reads when `changeCount` says the
+  clipboard changed and at least one device is paired.
 
 ## Troubleshooting
 
