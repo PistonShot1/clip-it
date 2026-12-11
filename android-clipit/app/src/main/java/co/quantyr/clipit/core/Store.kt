@@ -131,6 +131,11 @@ class Store(context: Context) {
         prefs.edit().putString("events", arr.toString()).apply()
     }
 
+    /** Clips older than this many days are deleted. */
+    var retentionDays: Int
+        get() = Retention.clamp(prefs.getInt("retention_days", Retention.DEFAULT_DAYS))
+        set(value) { prefs.edit().putInt("retention_days", Retention.clamp(value)).apply() }
+
     private fun save(list: List<TrustedPeer>) {
         val arr = JSONArray()
         list.forEach {

@@ -99,6 +99,8 @@ pub struct UiState {
     history: Vec<HistoryItem>,
     /// Connection log, newest first, at most a day old.
     events: Vec<HistoryItem>,
+    /// Clips older than this many days are deleted.
+    retention_days: u32,
 }
 
 // ---------- internal state ----------
@@ -251,6 +253,7 @@ impl Engine {
                 let now = now_ms();
                 inner.events.iter().filter(|e| now - e.ts < EVENT_TTL_MS).cloned().collect()
             },
+            retention_days: self.store.lock().unwrap().retention_days(),
         }
     }
 
@@ -282,9 +285,36 @@ impl Engine {
         }
     }
 
+    // ---------- clip retention ----------
+
+    pub fn set_retention_days(&self, days: u32) {
+        self.store.lock().unwrap().set_retention_days(days);
+        self.prune_old_clips();
+        self.emit();
+    }
+
+    /// Deletes clips older than the retention setting, on disk and in memory.
+    pub fn prune_old_clips(&self) {
+        let days = self.store.lock().unwrap().retention_days();
+        let cutoff = now_ms() - i64::from(days) * 24 * 60 * 60 * 1000;
+        self.clip_db.lock().unwrap().delete_older_than(cutoff);
+        self.inner.lock().unwrap().history.retain(|h| h.ts >= cutoff);
+    }
+
     // ---------- startup ----------
 
     pub fn start(self: &Arc<Self>) {
+        // Delete expired clips now, then hourly.
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
+            loop {
+                tick.tick().await;
+                me.prune_old_clips();
+                me.emit();
+            }
+        });
+
         let me = self.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = me.clone().run_server().await {

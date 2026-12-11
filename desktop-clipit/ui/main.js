@@ -98,9 +98,8 @@ function render(s) {
   renderHistory();
 
   $("events-count").textContent = s.events.length;
-  $("events").innerHTML = s.events.length
-    ? s.events.map((e) => `<div class="term-line"><span class="t">${clockOf(e.ts)}</span> <span class="d">${esc(e.device)}</span> <span class="${eventClass(e.text)}">${esc(e.text)}</span></div>`).join("")
-    : `<div class="term-line prompt">$ waiting for devices…</div>`;
+  renderEvents();
+  renderRetention();
 
   // Pairing needs the user's attention even while they're looking at clips.
   const pending = s.connections.filter((c) => c.status === "needs_approval").length;
@@ -116,6 +115,56 @@ function render(s) {
 }
 
 let state = null;
+
+// ---------- connection log: virtualized, only the lines in view are rendered ----------
+
+const LINE_H = 20, LINE_OVERSCAN = 10;
+let eventsKey = "";
+
+function renderEvents() {
+  const ev = state?.events ?? [];
+  const inner = $("events-inner");
+  if (!ev.length) {
+    inner.style.height = "";
+    inner.style.paddingTop = "";
+    inner.innerHTML = `<div class="term-line prompt">$ waiting for devices…</div>`;
+    eventsKey = "";
+    return;
+  }
+  const body = $("events");
+  const first = Math.max(0, Math.floor(body.scrollTop / LINE_H) - LINE_OVERSCAN);
+  const last = Math.min(ev.length, Math.ceil((body.scrollTop + (body.clientHeight || LINE_H * 15)) / LINE_H) + LINE_OVERSCAN);
+  const key = `${ev.length}:${ev[0].ts}:${first}:${last}`;
+  if (key === eventsKey) return;
+  eventsKey = key;
+  inner.style.height = `${ev.length * LINE_H}px`;
+  inner.style.paddingTop = `${first * LINE_H}px`;
+  inner.style.boxSizing = "border-box";
+  inner.innerHTML = ev.slice(first, last).map((e) =>
+    `<div class="term-line"><span class="t">${clockOf(e.ts)}</span> <span class="d">${esc(e.device)}</span> <span class="${eventClass(e.text)}">${esc(e.text)}</span></div>`).join("");
+}
+$("events").addEventListener("scroll", renderEvents, { passive: true });
+
+// ---------- clip retention ----------
+
+let retentionEditing = false;
+
+function renderRetention() {
+  const days = state?.retentionDays ?? 1;
+  document.querySelectorAll("#retention-presets button").forEach((b) => b.classList.toggle("on", Number(b.dataset.days) === days));
+  if (!retentionEditing) $("retention-days").value = days;
+  $("retention-note").textContent = `Clips are deleted ${days === 1 ? "after 1 day" : `after ${days} days`}.`;
+}
+
+function saveRetention(days) {
+  days = Math.round(Number(days));
+  if (!Number.isFinite(days) || days < 1) { $("retention-note").textContent = "Enter a number of days, 1 or more."; return; }
+  days = Math.min(days, 3650);
+  retentionEditing = false;
+  invoke("set_retention_days", { days });
+}
+$("retention-days").addEventListener("input", () => (retentionEditing = true));
+$("retention-days").addEventListener("keydown", (e) => { if (e.key === "Enter") saveRetention(e.target.value); });
 
 function eventClass(text) {
   if (text.startsWith("Disconnected") || text.startsWith("Forgotten")) return "bad";
@@ -141,6 +190,10 @@ function dayLabel(ts) {
 // ---------- clip history: search, filter, sort ----------
 
 const filters = { dir: "all", device: "", sort: "new" };
+// Clips are rendered a page at a time; more load as the list's end scrolls into view.
+const PAGE = 10;
+let pageCount = PAGE;
+let listKey = "";
 const COPY_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>`;
 
 function shownClips() {
@@ -167,10 +220,29 @@ function renderHistory() {
   const opts = `<option value="">Any device</option>` + devices.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
   if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; sel.value = filters.device; }
 
+  // A new search, filter or sort starts again from the first page.
+  const key = `${$("q").value.trim()}|${filters.dir}|${filters.device}|${filters.sort}`;
+  if (key !== listKey) { listKey = key; pageCount = PAGE; }
+  const page = shown.slice(0, pageCount);
+
   $("history").innerHTML = !all.length ? empty("Nothing yet. Type above, or copy something to send it to your paired devices.")
     : !shown.length ? empty("No clips match.")
-    : renderClips(shown);
+    : renderClips(page);
+  const more = $("history-more");
+  more.hidden = shown.length <= page.length;
+  more.textContent = `Showing ${page.length} of ${shown.length}. Scroll for more.`;
+  // Re-observe so a page that doesn't fill the view still pulls in the next one.
+  moreObserver.unobserve(more);
+  moreObserver.observe(more);
 }
+
+// Load the next page when the end of the list scrolls into view.
+const moreObserver = new IntersectionObserver((entries) => {
+  if (!entries.some((e) => e.isIntersecting) || !state) return;
+  if (pageCount >= shownClips().length) return;
+  pageCount += PAGE;
+  renderHistory();
+}, { root: document.querySelector(".scroll"), rootMargin: "0px 0px 200px 0px" });
 
 function renderClips(clips) {
   let out = "", day = null;
@@ -221,7 +293,10 @@ document.addEventListener("click", (e) => {
     t.textContent = clip.classList.contains("open") ? "Show less" : "Show more";
   }
   if (t.id === "filter-btn") $("filter-pop").hidden = !$("filter-pop").hidden;
-  const seg = t.closest(".seg");
+  if (t.id === "retention-btn") { retentionEditing = false; renderRetention(); $("retention-pop").hidden = !$("retention-pop").hidden; }
+  if (t.dataset.days) saveRetention(t.dataset.days);
+  if (t.id === "retention-save") saveRetention($("retention-days").value);
+  const seg = t.closest(".seg[data-group]");
   if (seg) {
     seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === t));
     filters[seg.dataset.group] = t.dataset.val;
@@ -229,7 +304,7 @@ document.addEventListener("click", (e) => {
   }
   if (t.id === "clear-filters") {
     $("q").value = ""; filters.dir = "all"; filters.device = ""; filters.sort = "new"; $("device-filter").value = "";
-    document.querySelectorAll(".seg").forEach((sg) => sg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === 0)));
+    document.querySelectorAll(".seg[data-group]").forEach((sg) => sg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === 0)));
     renderHistory();
   }
 });
@@ -247,7 +322,9 @@ setInterval(() => { if (state) render({ ...state, events: state.events.filter((e
 
 // Close the filter popover on any click outside it.
 document.addEventListener("mousedown", (e) => {
-  if (!e.target.closest(".filter-wrap")) $("filter-pop").hidden = true;
+  const wrap = e.target.closest(".filter-wrap");
+  if (!wrap || !wrap.contains($("filter-pop"))) $("filter-pop").hidden = true;
+  if (!wrap || !wrap.contains($("retention-pop"))) $("retention-pop").hidden = true;
 });
 $("q").addEventListener("input", renderHistory);
 $("device-filter").addEventListener("change", (e) => { filters.device = e.target.value; renderHistory(); });

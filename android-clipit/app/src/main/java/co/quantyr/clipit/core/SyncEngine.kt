@@ -64,6 +64,8 @@ data class UiState(
     val history: List<HistoryItem> = emptyList(),
     /** Connection log, newest first, at most a day old. */
     val events: List<HistoryItem> = emptyList(),
+    /** Clips older than this many days are deleted. */
+    val retentionDays: Int = Retention.DEFAULT_DAYS,
 )
 
 /**
@@ -135,6 +137,31 @@ object SyncEngine {
         history.addAll(runCatching { clipDb.all() }.getOrDefault(emptyList()))
         paused = store.paused()
         publish()
+        pruneOldClips()
+    }
+
+    // ---------------- clip retention ----------------
+
+    private const val PRUNE_EVERY_MS = 60L * 60 * 1000
+    private val pruneTick = object : Runnable {
+        override fun run() { pruneOldClips() }
+    }
+
+    fun setRetentionDays(days: Int) {
+        if (!::store.isInitialized) return
+        store.retentionDays = days
+        pruneOldClips()
+    }
+
+    /** Deletes clips older than the retention setting (on disk and in memory), then again in an hour. */
+    fun pruneOldClips() {
+        if (!::store.isInitialized) return
+        main.removeCallbacks(pruneTick)
+        val cutoff = Retention.cutoff(System.currentTimeMillis(), store.retentionDays)
+        synchronized(lock) { history.removeAll { it.ts < cutoff } }
+        publish()
+        io.execute { runCatching { clipDb.deleteOlderThan(cutoff) } }
+        main.postDelayed(pruneTick, PRUNE_EVERY_MS)
     }
 
     @Synchronized
@@ -510,6 +537,7 @@ object SyncEngine {
                 paused = paused,
                 history = history.toList(),
                 events = System.currentTimeMillis().let { now -> events.filter { now - it.ts < EVENT_TTL_MS } },
+                retentionDays = store.retentionDays,
             )
         }
         _state.value = snapshot

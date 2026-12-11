@@ -158,7 +158,7 @@ struct DevicesView: View {
                         deviceList(withLog: false)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Connection log").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                            TerminalLog(events: engine.connectionEvents, lines: 16)
+                            TerminalLog(events: engine.connectionEvents)
                             Spacer()
                         }
                         .padding(.top, 20)
@@ -334,11 +334,11 @@ private struct UnknownRow: View {
     }
 }
 
-/// The connection log as a small terminal: tall enough for the 5 latest lines,
-/// scrolls for the rest of the last day (older entries expire).
+/// The connection log as a small terminal. It grows to `lines` lines, then scrolls
+/// (lazily) for the rest of the last day; long lines scroll sideways.
 private struct TerminalLog: View {
     let events: [HistoryItem]
-    var lines = 5
+    var lines = 15
 
     private static let bg = Color(red: 0x0D / 255, green: 0x11 / 255, blue: 0x17 / 255)
     private static let border = Color(red: 0x30 / 255, green: 0x36 / 255, blue: 0x3D / 255)
@@ -362,7 +362,7 @@ private struct TerminalLog: View {
             .foregroundStyle(Self.dim)
             .padding(.horizontal, 12).padding(.vertical, 8)
             Rectangle().fill(Self.border).frame(height: 1)
-            ScrollView {
+            ScrollView([.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if events.isEmpty {
                         Text("$ waiting for devices…").foregroundStyle(Self.dim)
@@ -373,14 +373,14 @@ private struct TerminalLog: View {
                          + Text(e.device + " ").foregroundColor(Self.cyan)
                          + Text(e.text).foregroundColor(color(for: e.text)))
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .frame(height: Self.lineHeight, alignment: .leading)
                     }
                 }
                 .font(.system(size: 12, design: .monospaced))
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            .frame(height: Self.lineHeight * CGFloat(lines) + 16)
+            .frame(height: Self.lineHeight * CGFloat(min(max(events.count, 1), lines)) + 16)
         }
         .background(Self.bg, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Self.border, lineWidth: 1))

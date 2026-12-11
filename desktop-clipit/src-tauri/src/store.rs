@@ -40,6 +40,16 @@ struct StoreFile {
     /// Connection log, newest first; entries older than a day are dropped.
     #[serde(default)]
     events: Vec<StoredEvent>,
+    /// Clips older than this many days are deleted.
+    #[serde(default = "default_retention_days")]
+    retention_days: u32,
+}
+
+pub const DEFAULT_RETENTION_DAYS: u32 = 1;
+pub const MAX_RETENTION_DAYS: u32 = 3650;
+
+fn default_retention_days() -> u32 {
+    DEFAULT_RETENTION_DAYS
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -108,7 +118,13 @@ impl Store {
         let identity = Identity::generate();
         let id = uuid::Uuid::new_v4().to_string().to_lowercase();
         let secret = if keyring_set(&id, &identity) { None } else { Some(B64.encode(identity.to_bytes())) };
-        let data = StoreFile { id, name: default_device_name(), secret, ..Default::default() };
+        let data = StoreFile {
+            id,
+            name: default_device_name(),
+            secret,
+            retention_days: DEFAULT_RETENTION_DAYS,
+            ..Default::default()
+        };
         let store = Self { path, data };
         store.save();
         (store, identity)
@@ -171,6 +187,16 @@ impl Store {
 
     pub fn save_events(&mut self, events: Vec<StoredEvent>) {
         self.data.events = events;
+        self.save();
+    }
+
+    /// Days a clip is kept, at least 1.
+    pub fn retention_days(&self) -> u32 {
+        self.data.retention_days.clamp(1, MAX_RETENTION_DAYS)
+    }
+
+    pub fn set_retention_days(&mut self, days: u32) {
+        self.data.retention_days = days.clamp(1, MAX_RETENTION_DAYS);
         self.save();
     }
 }

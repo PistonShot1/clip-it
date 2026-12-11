@@ -47,6 +47,12 @@ impl ClipDb {
         .unwrap_or_default()
     }
 
+    /// Deletes clips copied before `cutoff_ms` (Unix ms).
+    pub fn delete_older_than(&self, cutoff_ms: i64) {
+        let Some(c) = &self.conn else { return };
+        let _ = c.execute("DELETE FROM clips WHERE ts < ?1", [cutoff_ms]);
+    }
+
     pub fn insert(&self, h: &HistoryItem) {
         let Some(c) = &self.conn else { return };
         let _ = c.execute(
@@ -57,5 +63,23 @@ impl ClipDb {
             "DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY ts DESC LIMIT ?1)",
             [MAX_CLIPS as i64],
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_older_than_keeps_newer_clips() {
+        let dir = std::env::temp_dir().join(format!("clipit-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = ClipDb::open(&dir);
+        db.insert(&HistoryItem::new("old".into(), "in", "a".into(), "d".into(), 1_000));
+        db.insert(&HistoryItem::new("new".into(), "out", "b".into(), "d".into(), 5_000));
+        db.delete_older_than(2_000);
+        let ids: Vec<String> = db.all().into_iter().map(|h| h.id).collect();
+        assert_eq!(ids, vec!["new".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

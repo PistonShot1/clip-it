@@ -112,6 +112,12 @@ final class Store {
         defaults.set(try? JSONEncoder().encode(stored), forKey: "events")
     }
 
+    /// Clips older than this many days are deleted.
+    var retentionDays: Int {
+        get { Retention.clamp(defaults.object(forKey: Retention.key) as? Int ?? Retention.defaultDays) }
+        set { defaults.set(Retention.clamp(newValue), forKey: Retention.key) }
+    }
+
     /// Connection log entries expire after a day.
     static let eventTTL: TimeInterval = 24 * 60 * 60
 
@@ -211,6 +217,15 @@ final class ClipDB {
         sqlite3_step(stmt)
         // Keep the newest maxClips.
         exec("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY ts DESC LIMIT \(Self.maxClips))")
+    }
+
+    /// Deletes clips copied before `cutoff`.
+    func deleteOlder(than cutoff: Date) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM clips WHERE ts < ?", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, cutoff.timeIntervalSince1970)
+        sqlite3_step(stmt)
     }
 
     private func exec(_ sql: String) {

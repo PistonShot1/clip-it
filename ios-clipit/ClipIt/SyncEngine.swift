@@ -68,6 +68,8 @@ final class SyncEngine: ObservableObject {
     /// Known devices the user disconnected; they stay disconnected until `connect`.
     @Published private(set) var paused: Set<String> = []
     @Published private(set) var running = false
+    /// Clips older than this many days are deleted.
+    @Published private(set) var retentionDays = Retention.defaultDays
     /// Short status for the toast (e.g. "Sent to 1 device").
     @Published private(set) var notice: Notice?
 
@@ -116,11 +118,31 @@ final class SyncEngine: ObservableObject {
         events = store.events()
         paused = store.paused
         history = clipDB.all()
+        retentionDays = store.retentionDays
+        pruneOldClips()
+    }
+
+    // MARK: - Clip retention
+
+    func setRetentionDays(_ days: Int) {
+        store.retentionDays = days
+        retentionDays = store.retentionDays
+        pruneOldClips()
+    }
+
+    /// Deletes clips older than the retention setting, on disk and in memory.
+    func pruneOldClips() {
+        let cutoff = Retention.cutoff(days: retentionDays)
+        clipDB.deleteOlder(than: cutoff)
+        if history.contains(where: { $0.date < cutoff }) {
+            history.removeAll { $0.date < cutoff }
+        }
     }
 
     // MARK: - Lifecycle
 
     func start() {
+        pruneOldClips() // runs each time the app comes to the foreground
         // Back on screen within the grace period: the connections are still open.
         endBackgroundTask()
         guard listener == nil else { return }

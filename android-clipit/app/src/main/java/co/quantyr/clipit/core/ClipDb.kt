@@ -48,6 +48,11 @@ class ClipDb(context: Context) : SQLiteOpenHelper(context, "clips.db", null, 1) 
         db.execSQL("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY ts DESC LIMIT $MAX_CLIPS)")
     }
 
+    /** Deletes clips copied before [cutoffMs] (Unix ms). */
+    fun deleteOlderThan(cutoffMs: Long) {
+        writableDatabase.delete("clips", "ts < ?", arrayOf(cutoffMs.toString()))
+    }
+
     companion object {
         const val MAX_CLIPS = 1000
     }

@@ -91,6 +91,17 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import co.quantyr.clipit.core.Retention
 import co.quantyr.clipit.core.HistoryItem
 import co.quantyr.clipit.core.UiConn
 import co.quantyr.clipit.core.Analytics
@@ -317,7 +328,7 @@ private fun Screen(
                         Column(Modifier.weight(0.85f).padding(top = 76.dp)) {
                             Header("Connection log")
                             Spacer(Modifier.height(8.dp))
-                            TerminalLog(s.events, lines = 16)
+                            TerminalLog(s.events)
                         }
                     }
                 } else {
@@ -404,6 +415,9 @@ private fun TitleBlock(title: String, s: UiState) {
     }
 }
 
+/** Clips are shown a page at a time; the next page loads as the list's end scrolls into view. */
+private const val CLIPS_PAGE = 10
+
 /** Composer draft plus the history's search, filter and sort. */
 private class ClipsUi(
     draft: String = "",
@@ -413,10 +427,18 @@ private class ClipsUi(
     newestFirst: Boolean = true,
 ) {
     var draft by mutableStateOf(draft)
-    var query by mutableStateOf(query)
-    var direction by mutableStateOf(direction) // null, "in" or "out"
-    var device by mutableStateOf(device)
-    var newestFirst by mutableStateOf(newestFirst)
+    private var _query by mutableStateOf(query)
+    private var _direction by mutableStateOf(direction)
+    private var _device by mutableStateOf(device)
+    private var _newestFirst by mutableStateOf(newestFirst)
+
+    /** How many clips are shown; a new search, filter or sort starts again from the first page. */
+    var shownCount by mutableIntStateOf(CLIPS_PAGE)
+
+    var query: String get() = _query; set(v) { if (v != _query) { _query = v; shownCount = CLIPS_PAGE } }
+    var direction: String? get() = _direction; set(v) { if (v != _direction) { _direction = v; shownCount = CLIPS_PAGE } } // null, "in" or "out"
+    var device: String? get() = _device; set(v) { if (v != _device) { _device = v; shownCount = CLIPS_PAGE } }
+    var newestFirst: Boolean get() = _newestFirst; set(v) { if (v != _newestFirst) { _newestFirst = v; shownCount = CLIPS_PAGE } }
 
     val filtering get() = direction != null || device != null || !newestFirst
 
@@ -457,7 +479,15 @@ private fun LazyListScope.clipsTab(s: UiState, ui: ClipsUi, onSend: (String) -> 
     } else item { Header("Recent") }
     if (s.history.isEmpty()) item { Empty("Clips you send and receive show up here.") }
     else if (shown.isEmpty()) item { Empty("No clips match.") }
-    items(shown, key = { it.id }) { h -> ClipCard(h.direction == "in", h.device, shortTime(h.ts), h.text) }
+    val page = shown.take(ui.shownCount)
+    items(page, key = { it.id }) { h -> ClipCard(h.direction == "in", h.device, shortTime(h.ts), h.text) }
+    if (shown.size > page.size) item(key = "load-more") {
+        // Composed only once it scrolls into view: then the next page is added.
+        LaunchedEffect(page.size, shown.size) { ui.shownCount = page.size + CLIPS_PAGE }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+    }
     item { KeyboardBetaCard() }
     item { AnalyticsToggle() }
 }
@@ -548,7 +578,50 @@ private fun SearchRow(s: UiState, ui: ClipsUi) {
                 MenuChoice("Oldest first", !ui.newestFirst) { ui.newestFirst = false }
             }
         }
+        RetentionButton(s.retentionDays)
     }
+}
+
+/** Sets how old clips get before they're deleted: 1 day by default, or any number of days. */
+@Composable
+private fun RetentionButton(days: Int) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }) {
+        Icon(painterResource(R.drawable.ic_history), "Auto-delete old clips", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (!open) return
+    var input by remember { mutableStateOf(days.toString()) }
+    val parsed = input.trim().toIntOrNull()
+    val valid = parsed != null && parsed in 1..Retention.MAX_DAYS
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Delete old clips") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Clips older than this are deleted from this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 7, 30).forEach { d ->
+                        FilterChip(selected = parsed == d, onClick = { input = d.toString() }, label = { Text(if (d == 1) "1 day" else "$d days") })
+                    }
+                }
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { v -> input = v.filter(Char::isDigit).take(4) },
+                    label = { Text("Older than") },
+                    suffix = { Text("days") },
+                    singleLine = true,
+                    isError = !valid,
+                    supportingText = { if (!valid) Text("Enter 1 to ${Retention.MAX_DAYS} days") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = { SyncEngine.setRetentionDays(parsed!!); open = false }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -719,11 +792,11 @@ private val TermYellow = Color(0xFFD29922)
 private val TermCyan = Color(0xFF79C0FF)
 
 /**
- * The connection log as a small terminal: tall enough for the 5 latest lines,
- * scrolls for the rest of the last day (older entries expire).
+ * The connection log as a small terminal. It grows to [lines] lines, then scrolls
+ * (lazily) for the rest of the last day; long lines scroll sideways together.
  */
 @Composable
-private fun TerminalLog(events: List<HistoryItem>, lines: Int = 5) {
+private fun TerminalLog(events: List<HistoryItem>, lines: Int = 15) {
     val lineHeight = 20.dp
     Column(
         Modifier.fillMaxWidth()
@@ -740,13 +813,19 @@ private fun TerminalLog(events: List<HistoryItem>, lines: Int = 5) {
             Text("${events.size}", color = TermDim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF30363D)))
-        LazyColumn(
-            Modifier.fillMaxWidth().height(lineHeight * lines + 16.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            if (events.isEmpty()) item {
-                Text("$ waiting for devices…", color = TermDim, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            val minWidth = maxWidth
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                LazyColumn(
+                    Modifier.widthIn(min = minWidth).heightIn(max = lineHeight * lines).padding(horizontal = 12.dp),
+                    state = rememberLazyListState(),
+                ) {
+                    if (events.isEmpty()) item {
+                        Text("$ waiting for devices…", color = TermDim, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                    }
+                    items(events) { e -> TerminalLine(e, lineHeight) }
+                }
             }
-            items(events) { e -> TerminalLine(e, lineHeight) }
         }
     }
 }
@@ -768,7 +847,7 @@ private fun TerminalLine(e: HistoryItem, lineHeight: androidx.compose.ui.unit.Dp
         fontFamily = FontFamily.Monospace,
         fontSize = 12.sp,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        softWrap = false,
         modifier = Modifier.height(lineHeight),
     )
 }
