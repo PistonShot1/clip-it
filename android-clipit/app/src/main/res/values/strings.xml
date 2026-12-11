@@ -7,4 +7,6 @@
     <string name="notification_title">Clip It is syncing</string>
     <string name="devices_channel_name">Device connections</string>
     <string name="notification_text">Clips from your paired devices land on this clipboard.</string>
+    <string name="keyboard_name">Clip It Keyboard (beta)</string>
+    <string name="keyboard_subtype">English (US)</string>
 </resources>

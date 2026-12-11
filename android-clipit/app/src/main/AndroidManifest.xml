@@ -61,6 +61,21 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Clip It keyboard (beta, opt-in): the default keyboard may read the
+             clipboard, so copies sync automatically while it is selected. -->
+        <service
+            android:name=".service.ClipKeyboardService"
+            android:exported="true"
+            android:label="@string/keyboard_name"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+
         <service
             android:name=".service.ClipTileService"
             android:exported="true"

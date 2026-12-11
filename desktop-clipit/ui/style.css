@@ -10,6 +10,11 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+/* The window is a panel dropped from the menu bar / tray. The OS clips its corners (layer mask
+   on macOS, DWM on Windows 11); this draws a hairline edge that follows those corners. */
+html { --panel-radius: 8px; }
+html.mac { --panel-radius: 12px; }
+html::after { content: ""; position: fixed; inset: 0; border-radius: var(--panel-radius); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); pointer-events: none; z-index: 1000; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; display: flex; flex-direction: column; }
 .scroll { flex: 1; overflow-y: auto; padding: 20px 20px 24px; }
 header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }

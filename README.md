@@ -25,7 +25,7 @@ and the iOS Keychain. Keys stored in plaintext by earlier versions are moved on 
 |---|---|---|
 | **Desktop** | automatic | automatic (clipboard watcher), or the "Send now" button |
 | **Android** | automatic, even in the background (foreground service) | one tap: Quick Settings tile, notification action, Share → Clip It, or the in-app button |
-| **iOS** | automatic while the app is open | tap **Paste** in the app |
+| **iOS** | automatic while the app is open, and for about 30 s after you leave it | automatic when the app opens, or Back Tap / Shortcuts |
 
 The extra tap on Android and iOS comes from OS privacy rules (no background clipboard
 reads), not from the app.
@@ -76,6 +76,6 @@ DMG is unsigned. Windows/Linux builds are unsigned (Windows: *More info → Run 
 ## Roadmap ideas
 
 - Images and files
-- Android IME (keyboard) for fully automatic phone → desktop
+- Grow the beta Android keyboard (autocorrect, layouts)
 - iOS Share Extension and Shortcuts action
 - Optional encrypted relay for "sync anywhere" (different networks)

@@ -22,7 +22,7 @@ struct ClipItApp: App {
             case .active:
                 engine.start()
                 ClipboardSender.shared.appBecameActive()
-            case .background: engine.stop() // iOS suspends us anyway; reconnect on return
+            case .background: engine.enterBackground() // keep syncing for the time iOS allows
             default: break
             }
         }

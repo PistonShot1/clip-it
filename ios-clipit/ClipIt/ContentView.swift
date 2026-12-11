@@ -136,7 +136,24 @@ struct ContentView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 2)
-                } header: { Text("Automatic sending") }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Send with Back Tap").bold()
+                        Text("Double-tap the back of your iPhone to send what you copied, without opening Clip It.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Text("1. In Shortcuts, make a shortcut with Get Clipboard, then Clip It's Send Text.\n2. In Settings → Accessibility → Touch → Back Tap → Double Tap, choose that shortcut.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("Open Shortcuts") {
+                            if let url = URL(string: "shortcuts://create-shortcut") {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.footnote)
+                    }
+                    .padding(.vertical, 2)
+                } header: { Text("Automatic sending") } footer: {
+                    Text("After you leave Clip It, it keeps syncing for about 30 seconds, then pauses until you come back. iOS doesn't let apps stay connected longer.")
+                }
                 .listRowBackground(Theme.card)
 
                 AnalyticsSection()
