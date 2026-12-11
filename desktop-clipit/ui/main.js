@@ -107,7 +107,11 @@ function render(s) {
   const badge = $("devices-badge");
   badge.hidden = pending === 0;
   badge.textContent = pending;
-  if (pending > lastPending) showTab("devices");
+  if (pending > lastPending) {
+    showTab("devices");
+    // The panel hides when it loses focus; bring it back so the code can be confirmed.
+    invoke("show_panel");
+  }
   lastPending = pending;
 }
 
@@ -271,6 +275,15 @@ $("auto").addEventListener("change", (e) => invoke("set_auto_send", { enabled: e
 // Anonymous usage stats opt-out (see src-tauri/src/analytics.rs).
 invoke("get_analytics_enabled").then((on) => ($("analytics").checked = on));
 $("analytics").addEventListener("change", (e) => invoke("set_analytics_enabled", { enabled: e.target.checked }));
+
+// Menu bar / tray panel: Esc hides it (unless a popover or dialog is open, which Esc closes first).
+document.documentElement.classList.add(navigator.userAgent.includes("Mac") ? "mac" : "win");
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (!$("filter-pop").hidden) { $("filter-pop").hidden = true; return; }
+  invoke("hide_panel");
+});
 
 listen("state", (e) => render(e.payload));
 invoke("get_state").then(render);

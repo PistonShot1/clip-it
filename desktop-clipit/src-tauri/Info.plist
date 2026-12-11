@@ -3,6 +3,9 @@
 <!-- Merged into the app's Info.plist by Tauri on macOS builds. -->
 <plist version="1.0">
 <dict>
+  <!-- Menu bar app: no Dock icon or app menu. The panel opens from the status item. -->
+  <key>LSUIElement</key>
+  <true/>
   <!-- macOS 15+ Local Network privacy prompt text + the Bonjour type we browse/advertise -->
   <key>NSLocalNetworkUsageDescription</key>
   <string>Clip It finds your other devices on this Wi-Fi to sync your clipboard.</string>

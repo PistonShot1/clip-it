@@ -6,6 +6,7 @@ mod clipboard;
 mod clipdb;
 mod crypto;
 mod engine;
+mod panel;
 mod protocol;
 mod store;
 
@@ -74,6 +75,16 @@ fn set_auto_send(engine: State<'_, Arc<Engine>>, enabled: bool) {
 }
 
 #[tauri::command]
+fn show_panel(app: tauri::AppHandle) {
+    panel::show(&app, None);
+}
+
+#[tauri::command]
+fn hide_panel(app: tauri::AppHandle) {
+    panel::hide(&app);
+}
+
+#[tauri::command]
 fn get_analytics_enabled() -> bool {
     analytics::get().is_some_and(|a| a.is_enabled())
 }
@@ -97,6 +108,7 @@ fn main() {
             app.manage(engine.clone());
             clipboard::spawn(engine.clone(), clip_rx);
             engine.start();
+            panel::setup(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -112,7 +124,9 @@ fn main() {
             copy_text,
             set_auto_send,
             get_analytics_enabled,
-            set_analytics_enabled
+            set_analytics_enabled,
+            show_panel,
+            hide_panel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Clip It");
