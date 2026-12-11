@@ -11,6 +11,11 @@
 #   Linux    .deb + .AppImage
 #   Android  clip-it-<tag>-android.apk              debug-signed, installs directly
 #
+# Release notes: run the /release-notes Claude Code command, which writes them into
+# an annotated tag's message and pushes the tag. That message becomes the GitHub
+# release body and TestFlight's "What to Test" (iOS + macOS, when APP_STORE_UPLOAD
+# is on). A lightweight tag falls back to GitHub's generated notes.
+#
 # Apple secrets are optional: without them the macOS jobs fall back to an unsigned DMG
 # and skip the App Store package. See desktop-clipit/MACOS_RELEASE.md.
 #
@@ -49,6 +54,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       build: ${{ steps.v.outputs.build }}
+      has_notes: ${{ steps.notes.outputs.has_notes }}
     steps:
       - id: v
         run: |
@@ -57,10 +63,41 @@ jobs:
           if [[ "$t" == *+* ]]; then build="${t#*+}"; else build="$GITHUB_RUN_NUMBER"; fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Version ${t%%+*}, build $build"
-      - name: Create release (if it doesn't exist yet)
+      # Release notes live in the annotated tag's message (written by the
+      # /release-notes Claude Code command). A lightweight tag has none.
+      - name: Read release notes from the tag
+        id: notes
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "Clip It $TAG" --generate-notes --verify-tag
+          ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG")
+          notes=""
+          if [ "$(jq -r .object.type <<<"$ref")" = "tag" ]; then
+            notes=$(gh api "repos/$GH_REPO/git/tags/$(jq -r .object.sha <<<"$ref")" --jq .message \
+              | sed '/^-----BEGIN PGP SIGNATURE-----$/,$d')
+          fi
+          if [ -n "$(tr -d '[:space:]' <<<"$notes")" ]; then
+            printf '%s\n' "$notes" > release-notes.txt
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+            echo "Release notes from $TAG:"; cat release-notes.txt
+          else
+            echo "::notice::$TAG has no tag message — using GitHub's generated notes. Run /release-notes to write them."
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Keep the notes for later jobs
+        if: steps.notes.outputs.has_notes == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.txt
+      - name: Create release (if it doesn't exist yet)
+        env:
+          HAS_NOTES: ${{ steps.notes.outputs.has_notes }}
+        run: |
+          if [ "$HAS_NOTES" = "true" ]; then notes=(--notes-file release-notes.txt); else notes=(--generate-notes); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$HAS_NOTES" = "true" ]; then gh release edit "$TAG" --notes-file release-notes.txt; fi
+          else
+            gh release create "$TAG" --title "Clip It $TAG" "${notes[@]}" --verify-tag
+          fi
 
   # ---------------------------------------------------------------- Windows / Linux
   desktop:
@@ -182,6 +219,8 @@ jobs:
   # ---------------------------------------------------------------- macOS: Mac App Store (.pkg)
   macos-app-store:
     needs: create-release
+    outputs:
+      uploaded: ${{ steps.build.outcome == 'success' && vars.APP_STORE_UPLOAD == 'true' }}
     # Xcode 27 image (macOS 27, arm64): App Store Connect requires the iOS/macOS 27 SDKs.
     runs-on: xcode-27
     env:
@@ -267,6 +306,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build App Store package
+        id: build
         if: steps.check.outputs.enabled == 'true'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -285,6 +325,8 @@ jobs:
   # ---------------------------------------------------------------- iOS: TestFlight (.ipa)
   ios-testflight:
     needs: create-release
+    outputs:
+      uploaded: ${{ steps.testflight.outcome == 'success' }}
     # Xcode 27 image (macOS 27, arm64): App Store Connect requires the iOS/macOS 27 SDKs.
     runs-on: xcode-27
     env:
@@ -412,6 +454,7 @@ jobs:
           cp "$RUNNER_TEMP"/export/*.ipa "dist/Clip-It_${VERSION}_${BUILD_NUMBER}_iOS.ipa"
 
       - name: Upload to TestFlight
+        id: testflight
         if: steps.check.outputs.enabled == 'true' && vars.APP_STORE_UPLOAD == 'true'
         env:
           KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
@@ -439,6 +482,37 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/ios.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP"/ios*.mobileprovision "$RUNNER_TEMP"/ios*.plist ~/.appstoreconnect/private_keys/AuthKey_*.p8
+
+  # ---------------------------------------------------------------- TestFlight "What to Test"
+  # Copies the tag's release notes into TestFlight once App Store Connect has
+  # processed the uploaded builds. Runs on Ubuntu so the wait costs little.
+  testflight-notes:
+    needs: [create-release, ios-testflight, macos-app-store]
+    if: >-
+      !cancelled() && needs.create-release.outputs.has_notes == 'true' &&
+      (needs.ios-testflight.outputs.uploaded == 'true' || needs.macos-app-store.outputs.uploaded == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: Set What to Test
+        env:
+          ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
+          ASC_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          IOS: ${{ needs.ios-testflight.outputs.uploaded }}
+          MAC: ${{ needs.macos-app-store.outputs.uploaded }}
+        run: |
+          platforms=()
+          [ "$IOS" = "true" ] && platforms+=(IOS)
+          [ "$MAC" = "true" ] && platforms+=(MAC_OS)
+          pip install --quiet 'pyjwt[crypto]'
+          python3 scripts/testflight_whats_new.py release-notes.txt \
+            "${{ needs.create-release.outputs.version }}" "${{ needs.create-release.outputs.build }}" \
+            "${platforms[@]}"
 
   # ---------------------------------------------------------------- Android
   android:
