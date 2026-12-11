@@ -68,6 +68,10 @@ struct ContentView: View {
     @State private var deviceFilter: String = ""     // "" = any device
     @State private var newestFirst = true
     @FocusState private var composerFocused: Bool
+    /// Clips are shown a page at a time; the next page loads when the last row appears.
+    private static let page = 10
+    @State private var shownCount = Self.page
+    @State private var editingRetention = false
 
     private var filtering: Bool { showFilter != "all" || !deviceFilter.isEmpty || !newestFirst }
 
@@ -96,12 +100,19 @@ struct ContentView: View {
                 .listRowBackground(Theme.card)
 
                 Section {
+                    let shown = shownClips
                     if engine.clips.isEmpty {
                         Text("Clips you send and receive show up here.").font(.footnote).foregroundStyle(.secondary)
-                    } else if shownClips.isEmpty {
+                    } else if shown.isEmpty {
                         Text("No clips match.").font(.footnote).foregroundStyle(.secondary)
                     }
-                    ForEach(shownClips) { ClipRow(item: $0) }
+                    ForEach(shown.prefix(shownCount)) { ClipRow(item: $0) }
+                    if shown.count > shownCount {
+                        // Appears once scrolled to: then the next page is added.
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .onAppear { shownCount += Self.page }
+                    }
                 } header: {
                     HStack {
                         Text(query.isEmpty && !filtering ? "Recent" : "\(shownClips.count) of \(engine.clips.count) clips")
@@ -144,8 +155,22 @@ struct ContentView: View {
             }
             .searchable(text: $query, prompt: "Search clips")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { filterMenu }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    filterMenu
+                    Button { editingRetention = true } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .accessibilityLabel("Auto-delete old clips")
+                }
             }
+            .sheet(isPresented: $editingRetention) {
+                RetentionSheet(days: engine.retentionDays) { engine.setRetentionDays($0) }
+            }
+            // A new search, filter or sort starts again from the first page.
+            .onChange(of: query) { _ in shownCount = Self.page }
+            .onChange(of: showFilter) { _ in shownCount = Self.page }
+            .onChange(of: deviceFilter) { _ in shownCount = Self.page }
+            .onChange(of: newestFirst) { _ in shownCount = Self.page }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: 680)
@@ -211,5 +236,65 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             withAnimation { if toast == message { toast = nil } }
         }
+    }
+}
+
+/// Sets how old clips get before they're deleted: 1 day by default, or any number of days.
+struct RetentionSheet: View {
+    let onSave: (Int) -> Void
+    @State private var input: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(days: Int, onSave: @escaping (Int) -> Void) {
+        self.onSave = onSave
+        _input = State(initialValue: String(days))
+    }
+
+    private var parsed: Int? { Int(input.trimmingCharacters(in: .whitespaces)) }
+    private var valid: Bool { parsed.map { (1...Retention.maxDays).contains($0) } ?? false }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        ForEach([1, 7, 30], id: \.self) { d in
+                            Button(d == 1 ? "1 day" : "\(d) days") { input = String(d) }
+                                .buttonStyle(.bordered)
+                                .tint(parsed == d ? Theme.aqua : .gray)
+                        }
+                    }
+                    HStack {
+                        Text("Older than")
+                        TextField("Days", text: $input)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: input) { v in
+                                let digits = String(v.filter(\.isNumber).prefix(4))
+                                if digits != v { input = digits }
+                            }
+                        Text("days").foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Delete clips older than")
+                } footer: {
+                    Text(valid ? "Clips older than this are deleted from this device." : "Enter 1 to \(Retention.maxDays) days.")
+                }
+                .listRowBackground(Theme.card)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Delete old clips")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { if let d = parsed { onSave(d) }; dismiss() }.disabled(!valid)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .preferredColorScheme(.dark)
+        .tint(Theme.aqua)
     }
 }

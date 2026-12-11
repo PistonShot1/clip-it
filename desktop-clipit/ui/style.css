@@ -49,14 +49,16 @@ button.danger-fill { background: var(--danger); color: #1a0505; border: none; fo
 .clip-card.in .dir { color: var(--ok); background: rgba(74, 222, 128, 0.15); }
 .clip-card .clip { font-size: 13px; margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* Connection log: a small terminal, 5 lines tall, scrolls for the rest of the day. */
+/* Connection log: a small terminal. Grows to 15 lines, then scrolls; long lines scroll sideways.
+   Only the lines in view are in the DOM (see renderEvents in main.js). */
 .term { background: var(--term-bg); border: 1px solid var(--term-border); border-radius: 12px; overflow: hidden; font-family: ui-monospace, Menlo, monospace; }
 .term-bar { display: flex; align-items: center; gap: 5px; padding: 8px 12px; border-bottom: 1px solid var(--term-border); color: var(--term-dim); font-size: 11px; }
 .term-title { margin-left: 6px; flex: 1; }
 .light { width: 9px; height: 9px; border-radius: 50%; }
 .light.r { background: var(--term-red); } .light.y { background: var(--term-yellow); } .light.g { background: var(--term-green); }
-.term-body { height: calc(20px * 5 + 16px); overflow-y: auto; padding: 8px 12px; font-size: 12px; }
-.term-line { height: 20px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--term-text); }
+.term-body { max-height: calc(20px * 15 + 16px); overflow: auto; padding: 8px 12px; font-size: 12px; overscroll-behavior: contain; }
+.term-inner { position: relative; width: max-content; min-width: 100%; }
+.term-line { height: 20px; line-height: 20px; white-space: pre; color: var(--term-text); }
 .term-line .t { color: var(--term-dim); } .term-line .d { color: var(--term-cyan); }
 .term-line .ok { color: var(--term-green); } .term-line .bad { color: var(--term-red); } .term-line .warn { color: var(--term-yellow); }
 .term-line.prompt { color: var(--term-dim); }
@@ -108,3 +110,8 @@ button.link[hidden] { display: none; }
 .more { border: none; background: none; color: var(--accent); padding: 4px 0 0; font-size: 12px; }
 .clip-meta button.icon.done { color: var(--ok); }
 footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); }
+.retention-row { display: flex; align-items: center; gap: 8px; }
+.retention-row input { width: 72px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; }
+.retention-row button.primary.small { margin-left: auto; }
+#retention-note { margin-top: 8px; }
+#history-more[hidden] { display: none; }

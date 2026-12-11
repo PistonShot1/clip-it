@@ -74,6 +74,11 @@ fn set_auto_send(engine: State<'_, Arc<Engine>>, enabled: bool) {
 }
 
 #[tauri::command]
+fn set_retention_days(engine: State<'_, Arc<Engine>>, days: u32) {
+    engine.set_retention_days(days);
+}
+
+#[tauri::command]
 fn get_analytics_enabled() -> bool {
     analytics::get().is_some_and(|a| a.is_enabled())
 }
@@ -111,6 +116,7 @@ fn main() {
             send_text,
             copy_text,
             set_auto_send,
+            set_retention_days,
             get_analytics_enabled,
             set_analytics_enabled
         ])

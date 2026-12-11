@@ -43,10 +43,27 @@
             </div>
           </div>
         </div>
+        <div class="filter-wrap">
+          <button id="retention-btn" class="icon" title="Auto-delete old clips"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg></button>
+          <div id="retention-pop" class="popover" hidden>
+            <div class="plabel">Delete clips older than</div>
+            <div class="seg" id="retention-presets">
+              <button data-days="1">1 day</button><button data-days="7">7 days</button><button data-days="30">30 days</button>
+            </div>
+            <div class="plabel">Custom</div>
+            <div class="retention-row">
+              <input id="retention-days" type="number" min="1" max="3650" step="1" inputmode="numeric" />
+              <span class="muted">days</span>
+              <button id="retention-save" class="primary small">Save</button>
+            </div>
+            <div id="retention-note" class="muted"></div>
+          </div>
+        </div>
       </div>
 
       <div class="list-head"><h2 id="clips-head">Recent</h2><button id="clear-filters" class="link" hidden>Clear</button></div>
       <div id="history" class="list"></div>
+      <div id="history-more" class="empty" hidden></div>
 
       <footer>
         <label class="switch" title="Anonymous counts like &quot;clip sent&quot;, and where the app hit an internal error. Never your clipboard, device names or network details.">
@@ -75,7 +92,7 @@
             <span class="term-title">clipit — last 24h</span>
             <span id="events-count"></span>
           </div>
-          <div id="events" class="term-body"></div>
+          <div id="events" class="term-body"><div id="events-inner" class="term-inner"></div></div>
         </div>
       </section>
     </main>
