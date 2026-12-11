@@ -43,6 +43,8 @@ cd android-clipit
 # needs ANDROID_HOME set, or a local.properties with sdk.dir=/path/to/Android/sdk
 ./gradlew installDebug        # build + install on the connected phone
 ./gradlew testDebugUnitTest   # run the crypto/protocol unit tests
+cd /Volumes/ExternalSamsungPro/development/side-projects/clip-it/android-clipit
+./gradlew installDebug && adb shell am start -n co.quantyr.clipit/.ui.MainActivity
 ```
 
 On macOS, if `./gradlew` says permission denied: `chmod +x gradlew`.
@@ -79,9 +81,11 @@ On macOS, if `./gradlew` says permission denied: `chmod +x gradlew`.
 
 ## Notes / next steps
 
-- **Fully automatic phone → desktop** needs a custom keyboard (IME), because the
-  default keyboard is allowed to read the clipboard. That's how SwiftKey syncs with
-  Windows. A good v2 feature.
+- **Clip It Keyboard (beta, opt-in):** Android lets the default keyboard read the
+  clipboard, so while Clip It Keyboard is selected every copy is sent automatically
+  (`service/ClipKeyboardService.kt`, rules in `core/AutoSendPolicy.kt`). It's a basic
+  keyboard for now. Turn it on from the card in the app. It never stores or sends
+  typed text, and skips clips marked sensitive.
 - The private key is in SharedPreferences (app-private). Hardening option: wrap it
   with a key from the Android Keystore.
 - Text only for now.

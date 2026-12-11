@@ -75,14 +75,17 @@ Re-run `xcodegen` whenever you add or remove source files.
    (iOS 18+), Siri ("Send clipboard with Clip It") and Shortcuts. It opens Clip It,
    which sends and shows the result.
 6. **Without opening the app:** in Shortcuts, make *Get Clipboard → Send Text (Clip It)*.
+   Assign it to **Back Tap** (Settings → Accessibility → Touch → Back Tap → Double Tap)
+   to send by double-tapping the back of the phone.
    Clip It runs in the background, connects, sends and disconnects. Turn on *Show in
    Share Sheet* (input: Text) to share selected text from any app.
 
 ## iOS limitations (by design, not bugs)
 
-- **Foreground only.** iOS suspends apps in the background and closes their sockets,
-  so sync pauses when you leave the app and reconnects (in about a second) when you come
-  back. Paired devices are remembered.
+- **Mostly foreground.** iOS suspends apps in the background and closes their sockets.
+  After you leave Clip It it keeps syncing for the extra time iOS grants (usually about
+  30 seconds), then pauses and reconnects (in about a second) when you come back.
+  Paired devices are remembered.
 - **No background clipboard reads.** iOS only lets an app read the clipboard while
   it's in the foreground (background reads return nil), which is why **Send Clipboard**
   opens the app. Only Shortcuts' own *Get Clipboard* can read it in the background, so

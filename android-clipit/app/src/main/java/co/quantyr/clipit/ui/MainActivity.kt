@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import co.quantyr.clipit.R
+import co.quantyr.clipit.service.ClipKeyboardService
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -338,8 +339,8 @@ private fun Screen(
 @Composable
 private fun BottomNav(tab: Int, pending: Int, onSelect: (Int) -> Unit) {
     NavigationBar {
-        NavigationBarItem(selected = tab == 0, onClick = { onSelect(0) }, icon = { NavGlyph("⧉") }, label = { Text("Clips") })
-        NavigationBarItem(selected = tab == 1, onClick = { onSelect(1) }, icon = { DevicesGlyph(pending) }, label = { Text("Devices") })
+        NavigationBarItem(selected = tab == 0, onClick = { onSelect(0) }, icon = { NavIcon(tab == 0, R.drawable.ion_clips, R.drawable.ion_clips_outline) }, label = { Text("Clips") })
+        NavigationBarItem(selected = tab == 1, onClick = { onSelect(1) }, icon = { DevicesGlyph(pending, tab == 1) }, label = { Text("Devices") })
     }
 }
 
@@ -354,19 +355,22 @@ private fun SideRail(tab: Int, pending: Int, onSelect: (Int) -> Unit) {
             ) { Text("C", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
         },
     ) {
-        NavigationRailItem(selected = tab == 0, onClick = { onSelect(0) }, icon = { NavGlyph("⧉") }, label = { Text("Clips") })
+        NavigationRailItem(selected = tab == 0, onClick = { onSelect(0) }, icon = { NavIcon(tab == 0, R.drawable.ion_clips, R.drawable.ion_clips_outline) }, label = { Text("Clips") })
         Spacer(Modifier.height(8.dp))
-        NavigationRailItem(selected = tab == 1, onClick = { onSelect(1) }, icon = { DevicesGlyph(pending) }, label = { Text("Devices") })
+        NavigationRailItem(selected = tab == 1, onClick = { onSelect(1) }, icon = { DevicesGlyph(pending, tab == 1) }, label = { Text("Devices") })
     }
 }
 
 @Composable
-private fun DevicesGlyph(pending: Int) {
-    if (pending > 0) BadgedBox(badge = { Badge { Text("$pending") } }) { NavGlyph("⇄") } else NavGlyph("⇄")
+private fun DevicesGlyph(pending: Int, selected: Boolean) {
+    val icon = @Composable { NavIcon(selected, R.drawable.ion_devices, R.drawable.ion_devices_outline) }
+    if (pending > 0) BadgedBox(badge = { Badge { Text("$pending") } }) { icon() } else icon()
 }
 
 @Composable
-private fun NavGlyph(text: String) = Text(text, fontSize = 20.sp)
+/** iOS-style tab icon (Ionicons): filled when selected, outlined otherwise. */
+private fun NavIcon(selected: Boolean, filled: Int, outline: Int) =
+    Icon(painterResource(if (selected) filled else outline), null, Modifier.size(22.dp))
 
 @Composable
 private fun LocalNetworkBanner(onAllow: () -> Unit) {
@@ -454,6 +458,7 @@ private fun LazyListScope.clipsTab(s: UiState, ui: ClipsUi, onSend: (String) -> 
     if (s.history.isEmpty()) item { Empty("Clips you send and receive show up here.") }
     else if (shown.isEmpty()) item { Empty("No clips match.") }
     items(shown, key = { it.id }) { h -> ClipCard(h.direction == "in", h.device, shortTime(h.ts), h.text) }
+    item { KeyboardBetaCard() }
     item { AnalyticsToggle() }
 }
 
@@ -682,22 +687,18 @@ private fun UnknownDeviceCard(d: DeviceRow) {
     }
 }
 
-/** Two-letter badge standing in for a device icon. */
+/** Device-type icon in a rounded, iOS-style tile. */
 @Composable
 private fun PlatformBadge(platform: String) {
-    val label = when (platform.lowercase()) {
-        "ios" -> "iOS"
-        "android" -> "A"
-        "macos", "mac" -> "Mac"
-        "desktop" -> "PC"
-        "windows" -> "Win"
-        "linux" -> "Lnx"
-        else -> "•"
+    val icon = when (platform.lowercase()) {
+        "ios", "android" -> R.drawable.ion_phone
+        "macos", "mac" -> R.drawable.ion_devices_outline
+        else -> R.drawable.ion_desktop
     }
     Box(
-        Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+        Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+    ) { Icon(painterResource(icon), platform, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
 }
 
 @Composable
@@ -800,7 +801,14 @@ private fun ClipCard(incoming: Boolean, device: String, time: String, text: Stri
                 Box(
                     Modifier.size(20.dp).background(tint.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
                     contentAlignment = Alignment.Center,
-                ) { Text(if (incoming) "↓" else "↑", color = tint, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) {
+                    Icon(
+                        painterResource(if (incoming) R.drawable.ion_arrow_down else R.drawable.ion_arrow_up),
+                        if (incoming) "Received" else "Sent",
+                        Modifier.size(12.dp),
+                        tint = tint,
+                    )
+                }
                 Spacer(Modifier.width(6.dp))
                 Text(
                     buildAnnotatedString {
@@ -854,4 +862,101 @@ private fun AnalyticsToggle() {
         }
         Switch(checked = on, onCheckedChange = { on = it; Analytics.setEnabled(it) })
     }
+}
+
+/**
+ * Opt-in card for the Clip It keyboard. It is labelled beta and asks for a
+ * confirmation before sending the user to Android's keyboard settings.
+ */
+@Composable
+private fun KeyboardBetaCard() {
+    val context = LocalContext.current
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    var state by remember { mutableStateOf(keyboardState(context)) }
+    var confirm by remember { mutableStateOf(false) }
+    var autoSend by remember { mutableStateOf(ClipKeyboardService.autoSendEnabled(context)) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) state = keyboardState(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    Card(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ms_keyboard), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Text("Clip It Keyboard", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(
+                    "BETA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Black,
+                    modifier = Modifier.background(warnColor(), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Text(
+                "Experimental. While Clip It Keyboard is your keyboard, everything you copy goes to your paired devices automatically. " +
+                    "It's a basic keyboard for now (no autocorrect or swipe typing). The one-tap send keeps working either way.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Privacy: the keyboard never stores or sends what you type. It reads the clipboard only when it changes, " +
+                    "and skips copies marked sensitive, such as passwords.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when (state) {
+                KeyboardState.OFF -> OutlinedButton(onClick = { confirm = true }) { Text("Try the beta keyboard") }
+                KeyboardState.ENABLED -> {
+                    Text("Turned on, but not your current keyboard.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker()
+                    }) { Text("Switch keyboard") }
+                }
+                KeyboardState.ACTIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Send copies automatically", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = autoSend, onCheckedChange = {
+                        autoSend = it
+                        context.getSharedPreferences(ClipKeyboardService.PREFS, android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean(ClipKeyboardService.KEY_AUTO_SEND, it).apply()
+                    })
+                }
+            }
+        }
+    }
+
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Beta feature") },
+        text = {
+            Text(
+                "Clip It Keyboard is experimental and may have bugs. To use it, turn it on in Android's keyboard settings, " +
+                    "then pick it as your keyboard. Android will warn that a keyboard can see what you type: Clip It never stores or sends it. " +
+                    "You can switch back to your usual keyboard at any time."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                confirm = false
+                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            }) { Text("Continue") }
+        },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now") } },
+    )
+}
+
+private enum class KeyboardState { OFF, ENABLED, ACTIVE }
+
+private fun keyboardState(context: android.content.Context): KeyboardState {
+    val imm = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+    val enabled = imm.enabledInputMethodList.any { it.packageName == context.packageName }
+    if (!enabled) return KeyboardState.OFF
+    val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+    return if (current.startsWith(context.packageName + "/")) KeyboardState.ACTIVE else KeyboardState.ENABLED
 }

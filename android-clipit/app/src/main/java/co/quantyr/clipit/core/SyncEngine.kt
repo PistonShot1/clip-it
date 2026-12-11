@@ -104,6 +104,9 @@ object SyncEngine {
     private val discovered = HashMap<String, UiDiscovered>() // key: NSD service name
     private val connecting = HashSet<String>()
     private val seenClips = ArrayDeque<String>()
+    /** Text last sent or received, so the keyboard doesn't echo a received clip back. */
+    @Volatile var lastSyncedText: String? = null
+        private set
     private val history = ArrayDeque<HistoryItem>()
     private val events = ArrayDeque<HistoryItem>()
     private var paused: Set<String> = emptySet()
@@ -353,6 +356,7 @@ object SyncEngine {
             seenClips.addLast(payload.id)
             if (seenClips.size > 200) seenClips.removeFirst()
         }
+        lastSyncedText = payload.text
         // Writing the clipboard from the background is allowed (only reads are restricted).
         main.post {
             val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -368,6 +372,7 @@ object SyncEngine {
     /** Encrypts and sends [text] to every ready peer. Returns how many peers it went to. */
     fun broadcast(text: String, source: String = "app", onDone: ((Int) -> Unit)? = null) {
         if (text.isEmpty()) { onDone?.invoke(0); return }
+        lastSyncedText = text
         io.execute {
             val payload = ClipPayload(UUID.randomUUID().toString(), text, System.currentTimeMillis())
             val plain = payload.toJson().toByteArray(Charsets.UTF_8)

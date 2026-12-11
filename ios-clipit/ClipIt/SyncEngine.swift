@@ -52,7 +52,8 @@ struct HistoryItem: Identifiable {
 ///
 /// Everything runs on the main queue (traffic is tiny), so no locking is needed.
 /// iOS suspends the app in the background, so the app calls `start()` when it
-/// becomes active and `stop()` when it goes to the background.
+/// becomes active and `enterBackground()` when it leaves the screen. Sync keeps
+/// going for the short time iOS allows, then stops until the app is active again.
 final class SyncEngine: ObservableObject {
     /// One engine per process: shared by the UI and the App Intents.
     static let shared = SyncEngine()
@@ -107,6 +108,8 @@ final class SyncEngine: ObservableObject {
     private var connecting: Set<String> = []
     private var seenClips: [String] = []
     private var pendingSend: (text: String, source: String, completion: (Int) -> Void, timer: Timer)?
+    /// Background time iOS gave us after the app left the screen.
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     private init() {
         trusted = store.trusted
@@ -118,6 +121,8 @@ final class SyncEngine: ObservableObject {
     // MARK: - Lifecycle
 
     func start() {
+        // Back on screen within the grace period: the connections are still open.
+        endBackgroundTask()
         guard listener == nil else { return }
         do {
             let l = try NWListener(using: Self.wsParameters(), on: NWEndpoint.Port(rawValue: ClipItConfig.port)!)
@@ -164,6 +169,27 @@ final class SyncEngine: ObservableObject {
         discovered = []
         running = false
         refresh()
+        endBackgroundTask()
+    }
+
+    /// The app left the screen. Keeps syncing (clips from other devices still land
+    /// on the clipboard) for the extra time iOS grants, usually about 30 seconds,
+    /// so switching to another app and back doesn't drop the connection. When the
+    /// time runs out, sync stops and resumes when the app is active again.
+    func enterBackground() {
+        guard running else { return }
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "ClipItSync") { [weak self] in
+            self?.stop()
+        }
+        if backgroundTask == .invalid { stop() } // iOS gave us no time
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        let task = backgroundTask
+        backgroundTask = .invalid
+        UIApplication.shared.endBackgroundTask(task)
     }
 
     private static func wsParameters() -> NWParameters {
@@ -381,7 +407,8 @@ final class SyncEngine: ObservableObject {
         }
         if UIApplication.shared.applicationState == .background {
             try? await Task.sleep(nanoseconds: 500_000_000) // let the frame go out
-            if UIApplication.shared.applicationState == .background { stop() }
+            // Leave the engine running if the app is in its background grace period.
+            if UIApplication.shared.applicationState == .background, backgroundTask == .invalid { stop() }
         }
         return sent
     }
