@@ -4,26 +4,34 @@
 #   git tag r1.0.0 && git push origin r1.0.0
 #
 # Artifacts:
-#   macOS    Clip-It_<v>_macOS_universal.dmg        Developer ID signed (+ notarized if the API key is set)
-#            Clip-It_<v>_<build>_MacAppStore.pkg    for Transporter / App Store Connect (if App Store secrets are set)
+#   macOS    Clip-It_<v>_<build>_MacAppStore.pkg    for App Store Connect (if App Store secrets are set). macOS ships
+#                                                   through the Mac App Store only: the Developer ID / notarized DMG
+#                                                   job was retired (desktop-clipit/scripts/macos/build-developer-id.sh
+#                                                   still builds one by hand).
 #   iOS      Clip-It_<v>_<build>_iOS.ipa                uploaded to TestFlight (workflow artifact, not attached to the release)
 #   Windows  .exe (NSIS) + .msi
 #   Linux    .deb + .AppImage
-#   Android  clip-it-<tag>-android.apk              debug-signed, installs directly
+#   Android  clip-it-<tag>-android.aab              signed with the Play upload key: upload to Google Play
+#            clip-it-<tag>-android.apk              same key, installs directly (debug-signed if the secrets are missing)
 #
 # Release notes: run the /release-notes Claude Code command, which writes them into
 # an annotated tag's message and pushes the tag. That message becomes the GitHub
 # release body and TestFlight's "What to Test" (iOS + macOS, when APP_STORE_UPLOAD
 # is on). A lightweight tag falls back to GitHub's generated notes.
 #
-# Apple secrets are optional: without them the macOS jobs fall back to an unsigned DMG
-# and skip the App Store package. See desktop-clipit/MACOS_RELEASE.md.
+# Apple secrets are optional: without them the Apple jobs are skipped.
+# See desktop-clipit/MACOS_RELEASE.md.
 #
 # Analytics (optional, see ANALYTICS.md). Without these the apps build with analytics off:
 #   secrets.GOOGLE_SERVICES_JSON       base64 of android-clipit/app/google-services.json
 #   secrets.GOOGLE_SERVICE_INFO_PLIST  base64 of ios-clipit/ClipIt/GoogleService-Info.plist
 #   secrets.GA_MP_API_SECRET           GA4 Measurement Protocol secret (desktop apps)
 #   vars.GA_MEASUREMENT_ID             G-XXXXXXX of the "Clipward macOS" web stream
+#
+# Android signing (optional; without them only a debug APK is built):
+#   secrets.ANDROID_UPLOAD_KEYSTORE        base64 of android-clipit/upload-keystore.jks
+#   secrets.ANDROID_UPLOAD_STORE_PASSWORD  secrets.ANDROID_UPLOAD_KEY_ALIAS  secrets.ANDROID_UPLOAD_KEY_PASSWORD
+#   Play rejects a versionCode it already has, so the tag's +N must be above the last Play upload.
 name: Release
 
 on:
@@ -139,82 +147,6 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --config '{"version":"${{ needs.create-release.outputs.version }}"}'
-
-  # ---------------------------------------------------------------- macOS: direct download (DMG)
-  macos-dmg:
-    needs: create-release
-    # Xcode 27 image (macOS 27, arm64): App Store Connect requires the iOS/macOS 27 SDKs.
-    runs-on: xcode-27
-    env:
-      VERSION: ${{ needs.create-release.outputs.version }}
-      TAURI_CMD: tauri
-      OUT_DIR: ${{ github.workspace }}/dist
-    steps:
-      - name: Show Xcode version
-        run: xcodebuild -version && xcrun --show-sdk-version --sdk macosx
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: desktop-clipit/src-tauri -> target
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Install Tauri CLI
-        run: npm install -g @tauri-apps/cli@^2
-
-      - name: Import Developer ID certificate
-        env:
-          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
-        run: |
-          if [ -z "$P12" ]; then
-            echo "::warning::APPLE_DEVELOPER_ID_P12 not set — building an UNSIGNED DMG"
-            echo "ALLOW_UNSIGNED=1" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          KC="$RUNNER_TEMP/signing.keychain-db"; KC_PASS="$(openssl rand -hex 24)"
-          security create-keychain -p "$KC_PASS" "$KC"
-          security set-keychain-settings -lut 21600 "$KC"
-          security unlock-keychain -p "$KC_PASS" "$KC"
-          echo "$P12" | base64 --decode > "$RUNNER_TEMP/devid.p12"
-          security import "$RUNNER_TEMP/devid.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-          rm -f "$RUNNER_TEMP/devid.p12"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          security find-identity -v -p codesigning "$KC"
-
-      - name: App Store Connect API key (enables notarization)
-        env:
-          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          if [ -z "$KEY_P8" ] || [ -z "$KEY_ID" ] || [ -z "$ISSUER" ]; then
-            echo "::notice::No App Store Connect API key — the DMG will be signed but not notarized"
-            exit 0
-          fi
-          KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
-          printf '%s\n' "$KEY_P8" > "$KEY_PATH"
-          {
-            echo "APPLE_API_KEY=$KEY_ID"
-            echo "APPLE_API_ISSUER=$ISSUER"
-            echo "APPLE_API_KEY_PATH=$KEY_PATH"
-          } >> "$GITHUB_ENV"
-
-      - name: Build, sign, notarize
-        run: desktop-clipit/scripts/macos/build-developer-id.sh "$VERSION"
-
-      - name: Upload DMG to the release
-        run: gh release upload "$TAG" dist/*.dmg --clobber
-
-      - name: Clean up signing material
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP"/AuthKey_*.p8
 
   # ---------------------------------------------------------------- macOS: Mac App Store (.pkg)
   macos-app-store:
@@ -545,14 +477,60 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest --no-daemon
 
+      # Play upload key (see android-clipit/app/build.gradle.kts). Without these secrets the
+      # job falls back to the old debug-signed APK and builds no AAB.
+      - name: Upload key
+        id: signing
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::warning::ANDROID_UPLOAD_* secrets not set — building a debug-signed APK only, no AAB for Play"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KS="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$KEYSTORE" | base64 --decode > "$KS"
+          {
+            echo "storeFile=$KS"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > key.properties
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed AAB + APK
+        if: steps.signing.outputs.enabled == 'true'
+        run: >
+          ./gradlew bundleRelease assembleRelease --no-daemon
+          -PversionName=${{ needs.create-release.outputs.version }}
+          -PversionCode=${{ needs.create-release.outputs.build }}
+
       - name: Build debug APK
+        if: steps.signing.outputs.enabled != 'true'
         run: >
           ./gradlew assembleDebug --no-daemon
           -PversionName=${{ needs.create-release.outputs.version }}
           -PversionCode=${{ needs.create-release.outputs.build }}
 
-      - name: Upload APK to the release
+      - name: Upload to the release
+        env:
+          SIGNED: ${{ steps.signing.outputs.enabled }}
         run: |
-          APK="clip-it-${TAG//+/-b}-android.apk"   # no "+" in asset names
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
-          gh release upload "$TAG" "$APK" --clobber
+          base="clip-it-${TAG//+/-b}-android"   # no "+" in asset names
+          if [ "$SIGNED" = "true" ]; then
+            cp app/build/outputs/bundle/release/app-release.aab "$base.aab"   # upload this one to Play
+            cp app/build/outputs/apk/release/app-release.apk "$base.apk"     # sideload
+            "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$base.apk" | head -3 || true
+            gh release upload "$TAG" "$base.aab" "$base.apk" --clobber
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "$base.apk"
+            gh release upload "$TAG" "$base.apk" --clobber
+          fi
+
+      - name: Clean up signing material
+        if: always()
+        run: rm -f key.properties "$RUNNER_TEMP/upload-keystore.jks"

@@ -48,9 +48,8 @@ export default function SupportPage() {
 
       <H2 id="install">Installing</H2>
       <UL>
-        <li>Downloads for macOS, Windows, Linux and Android are on the <a href={releasesUrl} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline dark:text-brand-400">releases page</a>.</li>
+        <li>{siteName} for Android is on Google Play, and the iPhone, iPad and Mac versions are coming to the App Store. Windows and Linux builds are on the <a href={releasesUrl} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline dark:text-brand-400">releases page</a>. Links for every platform are on the <a href="/#download" className="font-medium text-brand hover:underline dark:text-brand-400">download section</a>.</li>
         <li><strong>Windows:</strong> the installer isn&rsquo;t code-signed yet. If SmartScreen appears, choose <Code>More info</Code> → <Code>Run anyway</Code>.</li>
-        <li><strong>Android:</strong> open the downloaded APK and allow installs from your browser when asked.</li>
       </UL>
 
       <H2 id="contact">Contact us</H2>

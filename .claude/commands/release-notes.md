@@ -9,6 +9,9 @@ Pushing an `r*` tag starts `.github/workflows/release.yml`, which reads the tag 
 the GitHub release body and as TestFlight's "What to Test" (iOS and macOS). So the notes must be in the
 tag **before** it is pushed.
 
+These are per-build notes. For the store "What's New" of a whole version (App Store and Google Play),
+use `/version-notes`, and pass its `app-store.txt` here as the tag message for the store build.
+
 1. Run `git fetch origin --tags --force` and `git fetch origin main`.
 2. Work out the tag:
    - The newest existing tag is the first line of `git tag --list 'r*' --sort=-v:refname`.

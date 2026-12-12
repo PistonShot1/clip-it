@@ -1,0 +1,25 @@
+What's New in Clipward 1.0.2
+
+A fresh look
+• New aqua-on-black design on every platform, with separate Clips and Devices tabs.
+• On iPad and Android tablets, a layout made for the bigger screen.
+• On Mac, Clipward now lives in the menu bar: click the icon to open it as a panel. On Windows and Linux, open it from the tray icon.
+
+Send with fewer taps
+• On iPhone, send your clipboard from the Action Button, Siri, Shortcuts, a Control Center control or the share sheet, or automatically when Clipward opens.
+• On iPhone, Clipward keeps syncing for a while after you leave the app.
+• On Android, turn on the optional Clip It Keyboard to send each copy automatically.
+
+Clip history
+• Your clips are kept on your device and are fully searchable, with filters for direction, device and order.
+• Type a clip and send it from the new text box (on Mac, just press Return), or copy any clip with one tap.
+• Choose to delete clips older than a number of days.
+
+Devices
+• Paired and nearby devices are listed separately. Disconnect a device to pause it, or Forget it to remove the pairing.
+• Only your trusted devices reconnect automatically, and you get a notice when one stays disconnected.
+• A connection log shows what happened over the last 24 hours.
+
+Privacy and reliability
+• Optional anonymous usage stats and crash reports help us fix problems. Clip contents and device names are never collected, and one switch turns it all off.
+• Fixed a crash on some Android devices when the local network permission was missing.

@@ -8,3 +8,7 @@ captures/
 
 # Firebase config: injected by CI from secrets, or locally via scripts/firebase-config.sh
 app/google-services.json
+
+# Play upload key and its passwords: never commit
+upload-keystore.jks
+key.properties

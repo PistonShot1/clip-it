@@ -1,5 +1,9 @@
 # Shipping Clip It for macOS
 
+> **Since 2026-12-12 macOS ships through the Mac App Store only.** The release workflow no longer
+> builds the Developer ID / notarized DMG; the DMG sections below are kept for a manual build
+> with `scripts/macos/build-developer-id.sh`.
+
 Bundle ID: **`co.quantyr.clipit`**. There are two distribution paths, and they can run
 side by side:
 
