@@ -17,20 +17,31 @@ export const supportEmail = "support@clipward.app";
 /** Who publishes the app (tauri.conf.json → bundle.copyright). */
 export const publisher = "Quantyr";
 
-/**
- * Android and Windows ship as GitHub release downloads; the release workflow
- * attaches the APK, .exe/.msi and the macOS DMG to every r<x.y.z> tag.
- * TODO(owner): make sure this repository (or a public mirror) is public, or
- * the download links 404 for visitors.
+/*
+ * Download links. Each one comes from an environment variable so it can be changed in
+ * Vercel (Settings → Environment Variables, then Redeploy) without a code change; see
+ * .env.example. A link that is empty shows its tile as "coming soon", without a link.
  */
-export const releasesUrl = "https://github.com/PistonShot1/clip-it/releases/latest";
+const env = (value: string | undefined, fallback = "") => (value ?? fallback).trim();
 
-/**
- * TODO(owner): fill in once the listings exist (https://apps.apple.com/app/id<numbers>).
- * While empty, the tile says the listing is on its way and has no link.
- */
-export const appStoreUrl: string = "";
-export const macAppStoreUrl: string = "";
+/** GitHub releases page: Windows installers today. Must be public, or the link 404s. */
+export const releasesUrl = env(
+  process.env.NEXT_PUBLIC_RELEASES_URL,
+  "https://github.com/PistonShot1/clip-it/releases/latest",
+);
+/** Google Play listing (co.quantyr.clipit). */
+export const playStoreUrl = env(
+  process.env.NEXT_PUBLIC_PLAY_STORE_URL,
+  "https://play.google.com/store/apps/details?id=co.quantyr.clipit",
+);
+/** App Store (iPhone & iPad), https://apps.apple.com/app/id<numbers>. Empty until the listing is live. */
+export const appStoreUrl = env(process.env.NEXT_PUBLIC_APP_STORE_URL);
+/** Mac App Store, https://apps.apple.com/app/id<numbers>. Empty until the listing is live. */
+export const macAppStoreUrl = env(process.env.NEXT_PUBLIC_MAC_APP_STORE_URL);
+/** Windows installer: a release page or a direct .exe/.msi link. */
+export const windowsDownloadUrl = env(process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL, releasesUrl);
+/** Linux: a Snap Store page (or any hosted .deb/.AppImage). Empty until it is published. */
+export const linuxDownloadUrl = env(process.env.NEXT_PUBLIC_LINUX_DOWNLOAD_URL);
 
 /** Minimum OS versions the builds target. */
 export const minIos = "iOS 16";

@@ -344,7 +344,8 @@ function autosize() {
 }
 $("draft").addEventListener("input", autosize);
 $("draft").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendDraft(); }
+  // Enter sends; Shift+Enter adds a new line. Skip while an IME is composing (e.g. CJK input).
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendDraft(); }
 });
 
 $("auto").addEventListener("change", (e) => invoke("set_auto_send", { enabled: e.target.checked }));

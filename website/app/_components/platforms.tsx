@@ -1,17 +1,18 @@
 import {
   appStoreUrl,
+  linuxDownloadUrl,
   macAppStoreUrl,
   minAndroid,
   minIos,
   minMacos,
   minWindows,
-  releasesUrl,
+  playStoreUrl,
+  windowsDownloadUrl,
 } from "../_lib/site";
 
 /*
- * The four platforms Clipward ships on. macOS, Windows and Android download
- * from GitHub Releases today; iOS (and the Mac App Store build) say they're on
- * the way until their listing URLs are filled in, in _lib/site.ts.
+ * The platforms Clipward ships on. Every link comes from an environment variable
+ * (see _lib/site.ts and .env.example); a tile without one says it's coming soon.
  */
 
 type Tile = { name: string; detail: string; href: string | null; cta: string; icon: React.ReactNode };
@@ -42,6 +43,15 @@ export function WindowsIcon() {
   );
 }
 
+export function LinuxIcon() {
+  return (
+    <svg {...iconProps} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 9l3 3-3 3M12 15h5" />
+    </svg>
+  );
+}
+
 export function MacIcon() {
   return (
     <svg {...iconProps} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -52,33 +62,42 @@ export function MacIcon() {
   );
 }
 
+const soon = "coming soon";
+
 const tiles: Tile[] = [
   {
     name: "macOS",
-    detail: macAppStoreUrl ? `Mac App Store · ${minMacos}+` : `Signed DMG · ${minMacos}+, Apple silicon & Intel`,
-    href: macAppStoreUrl || releasesUrl,
-    cta: macAppStoreUrl ? "Get on the Mac App Store" : "Download for macOS",
+    detail: `Mac App Store · ${macAppStoreUrl ? `${minMacos}+` : soon}`,
+    href: macAppStoreUrl || null,
+    cta: "Get on the Mac App Store",
     icon: <MacIcon />,
   },
   {
     name: "Windows",
-    detail: `Installer (.exe or .msi) · ${minWindows}+`,
-    href: releasesUrl,
+    detail: windowsDownloadUrl ? `Installer (.exe or .msi) · ${minWindows}+` : `Installer · ${soon}`,
+    href: windowsDownloadUrl || null,
     cta: "Download for Windows",
     icon: <WindowsIcon />,
   },
   {
+    name: "Linux",
+    detail: linuxDownloadUrl ? "Download for Linux" : `Snap Store · ${soon}`,
+    href: linuxDownloadUrl || null,
+    cta: "Download for Linux",
+    icon: <LinuxIcon />,
+  },
+  {
     name: "iPhone & iPad",
-    detail: appStoreUrl ? `App Store · ${minIos}+` : `App Store listing on its way · ${minIos}+`,
+    detail: `App Store · ${appStoreUrl ? `${minIos}+` : soon}`,
     href: appStoreUrl || null,
     cta: "Get on the App Store",
     icon: <AppleIcon />,
   },
   {
     name: "Android",
-    detail: `APK download · ${minAndroid}+`,
-    href: releasesUrl,
-    cta: "Download for Android",
+    detail: `Google Play · ${playStoreUrl ? `${minAndroid}+` : soon}`,
+    href: playStoreUrl || null,
+    cta: "Get it on Google Play",
     icon: <AndroidIcon />,
   },
 ];
@@ -99,7 +118,7 @@ export function PlatformPills() {
 
 export function PlatformTiles() {
   return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Downloads">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="Downloads">
       {tiles.map((p) => {
         const inner = (
           <>

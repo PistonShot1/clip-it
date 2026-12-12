@@ -27,13 +27,27 @@ Store listings and the apps should link `https://clipward.app/support`, `/privac
 
 ## Facts the pages quote: `app/_lib/site.ts`
 
-Domain, support email (`support@clipward.app`), download links, minimum OS versions and the
-legal "last updated" date all live there. Owner TODOs:
+Domain, support email (`support@clipward.app`), minimum OS versions and the legal "last updated"
+date live there.
 
-- `appStoreUrl` / `macAppStoreUrl`: fill in once the listings exist. Until then the iPhone
-  tile says the listing is on its way and macOS links the GitHub release.
-- `releasesUrl`: the GitHub releases page must be public, or the download links 404.
-- Set up the `support@clipward.app` mailbox.
+## Download links: environment variables
+
+Every download tile reads its link from an environment variable (listed in `.env.example`), so a
+link changes without a code change: in Vercel, edit it under **Settings → Environment Variables**
+and **Redeploy**. Locally, copy `.env.example` to `.env.local`. An empty link shows its tile as
+"coming soon" with no link.
+
+| Variable | Tile | Default |
+| --- | --- | --- |
+| `NEXT_PUBLIC_PLAY_STORE_URL` | Android | the `co.quantyr.clipit` Play listing |
+| `NEXT_PUBLIC_APP_STORE_URL` | iPhone & iPad | empty (coming soon) |
+| `NEXT_PUBLIC_MAC_APP_STORE_URL` | macOS | empty (coming soon) |
+| `NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL` | Windows | GitHub releases page |
+| `NEXT_PUBLIC_LINUX_DOWNLOAD_URL` | Linux | empty (coming soon; Snap Store later) |
+| `NEXT_PUBLIC_RELEASES_URL` | FAQ and support links | GitHub releases page |
+
+Owner TODOs: set the App Store links once the listings are live; if the repository goes private,
+point Windows, Linux and releases at a public host. Set up the `support@clipward.app` mailbox.
 
 ## Screenshots
 

@@ -150,7 +150,7 @@ const faq: FaqItem[] = [
     a: (
       <>
         The Windows build isn&rsquo;t code-signed yet, so SmartScreen asks first. Choose <Code>More info</Code>, then{" "}
-        <Code>Run anyway</Code>. On Android, allow installs from your browser when the APK asks.
+        <Code>Run anyway</Code>.
       </>
     ),
   },
@@ -158,7 +158,8 @@ const faq: FaqItem[] = [
     q: "Is there a Linux version?",
     a: (
       <>
-        Yes, a <Code>.deb</Code> and an <Code>.AppImage</Code> are attached to every{" "}
+        It&rsquo;s on its way, through the Snap Store. Until then, a <Code>.deb</Code> and an{" "}
+        <Code>.AppImage</Code> are attached to each{" "}
         <a href={releasesUrl} className="font-medium text-brand hover:underline dark:text-brand-400" target="_blank" rel="noreferrer">release</a>.
         Wayland support is still rough, so X11 sessions work best for now.
       </>

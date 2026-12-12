@@ -1,0 +1,8 @@
+New in 1.0.2
+• Fresh aqua-on-black design with Clips and Devices tabs, and a tablet layout
+• Optional Clip It Keyboard sends each copy automatically
+• Searchable clip history with filters, a send box and auto-delete
+• Paired and nearby devices listed apart, with Disconnect and Forget
+• Connection log, and a notice when a device stays disconnected
+• Optional anonymous stats and crash reports (never your clips)
+• Fixed a crash when the local network permission was missing
