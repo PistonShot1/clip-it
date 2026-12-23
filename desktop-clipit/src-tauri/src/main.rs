@@ -162,5 +162,5 @@ fn main() {
             hide_panel
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Clip It");
+        .expect("error while running Clipward");
 }

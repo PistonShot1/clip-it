@@ -49,7 +49,7 @@ targets:
     info:
       path: ClipIt/Info.plist
       properties:
-        CFBundleDisplayName: Clip It
+        CFBundleDisplayName: Clipward
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleIconName: AppIcon
@@ -64,7 +64,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         # Required for Bonjour + local connections (iOS 14+ Local Network privacy)
-        NSLocalNetworkUsageDescription: Clip It finds your other devices on this Wi-Fi to sync your clipboard.
+        NSLocalNetworkUsageDescription: Clipward finds your other devices on this Wi-Fi to sync your clipboard.
         NSBonjourServices: [_clipit._tcp]
         # All crypto (P-256 ECDH, HKDF, AES-GCM) goes through Apple's CryptoKit, i.e. the
         # encryption built into the OS, which App Store Connect treats as exempt.
@@ -93,7 +93,7 @@ targets:
     info:
       path: Controls/Info.plist
       properties:
-        CFBundleDisplayName: Clip It
+        CFBundleDisplayName: Clipward
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

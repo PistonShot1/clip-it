@@ -11,7 +11,7 @@ import AppIntents
 struct SendClipboardIntent: AppIntent {
     static let title: LocalizedStringResource = "Send Clipboard"
     static let description = IntentDescription(
-        "Opens Clip It and sends what's on your clipboard to your paired devices."
+        "Opens Clipward and sends what's on your clipboard to your paired devices."
     )
     static let openAppWhenRun = true
 

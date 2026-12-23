@@ -54,7 +54,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         _ => {}
     });
 
-    let name = app.package_info().name.clone();
+    // Not the product name: Windows and Linux installers keep the old one, so that an
+    // update replaces the installed app instead of adding a second copy (tauri.*.conf.json).
+    let name = "Clipward";
     let open = MenuItem::with_id(app, "open", format!("Open {name}"), true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     let quit = MenuItem::with_id(app, "quit", format!("Quit {name}"), true, Some("CmdOrCtrl+Q"))?;

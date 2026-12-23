@@ -27,7 +27,7 @@ struct ContentView: View {
                                 )
                         }
                     }
-                    .navigationTitle("Clip It")
+                    .navigationTitle("Clipward")
                 } detail: {
                     screen(tab)
                 }

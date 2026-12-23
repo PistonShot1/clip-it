@@ -9,7 +9,7 @@ import Foundation
 struct SendTextIntent: AppIntent {
     static let title: LocalizedStringResource = "Send Text"
     static let description = IntentDescription(
-        "Sends text to your paired devices without opening Clip It. Use it after Get Clipboard to send your clipboard."
+        "Sends text to your paired devices without opening Clipward. Use it after Get Clipboard to send your clipboard."
     )
     static let openAppWhenRun = false
 
@@ -34,7 +34,7 @@ struct SendTextIntent: AppIntent {
         var localizedStringResource: LocalizedStringResource {
             switch self {
             case .empty: return "There's no text to send."
-            case .noDevice: return "No paired device answered. Make sure Clip It is running on your other device and both are on the same Wi-Fi."
+            case .noDevice: return "No paired device answered. Make sure Clipward is running on your other device and both are on the same Wi-Fi."
             }
         }
     }

@@ -1,6 +1,6 @@
-# Clip It — Desktop (Tauri v2: macOS, Windows, Linux)
+# Clipward — Desktop (Tauri v2: macOS, Windows, Linux)
 
-Watches your clipboard and syncs text with your other Clip It devices on the **same
+Watches your clipboard and syncs text with your other Clipward devices on the **same
 Wi-Fi/LAN**. There's no server: devices find each other with mDNS and talk directly
 over an end-to-end encrypted WebSocket (see `../PROTOCOL.md`).
 
@@ -44,7 +44,7 @@ cd desktop-clipit/src-tauri
 cargo tauri dev
 ```
 
-The first build takes a few minutes. On **macOS** you'll get a *"Clip It would like to
+The first build takes a few minutes. On **macOS** you'll get a *"Clipward would like to
 find devices on your local network"* prompt. Click **Allow**, or discovery won't work.
 On **Windows** allow it through the firewall on **Private** networks.
 
@@ -76,7 +76,7 @@ Includes the cross-platform crypto test vectors from `../tools/test_vectors.py`
 
 ## Using it
 
-1. Open Clip It on two devices on the same Wi-Fi.
+1. Open Clipward on two devices on the same Wi-Fi.
 2. They connect automatically and show a **6-digit code**. Check it matches on both,
    then click **Accept** on both.
 3. Copy text on one device and it appears on the other's clipboard within a second.
@@ -91,7 +91,7 @@ Pairing is remembered (stored in the app data dir, e.g.
 | Problem | Fix |
 |---|---|
 | Nothing under "Nearby" | Same Wi-Fi? Guest/hotel/office networks often block mDNS ("client isolation"). On macOS check *System Settings → Privacy & Security → Local Network*. |
-| "Server failed to start on port 47823" | Another Clip It instance is already running. Quit it. |
+| "Server failed to start on port 47823" | Another Clipward instance is already running. Quit it. |
 | Devices are listed but never connect | Firewall is blocking TCP 47823. Allow the app on private networks. |
 | Debug without a second device | `python ../tools/fake_peer.py 127.0.0.1 --send "hi"` (see the script header). |
 

@@ -83,7 +83,7 @@ function render(s) {
           <div class="actions"><button data-reject="${c.connId}">Cancel</button><button class="primary" data-accept="${c.connId}">Pair</button></div>
         </div>` : ""}
       </div>`;
-    }).join("")}</div>` : "") + empty("Looking for devices on this Wi-Fi. Open Clip It on another device to pair it."));
+    }).join("")}</div>` : "") + empty("Looking for devices on this Wi-Fi. Open Clipward on another device to pair it."));
 
   renderHistory();
 

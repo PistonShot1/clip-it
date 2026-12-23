@@ -18,7 +18,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Send When Clip It Opens", isOn: $autoSend)
+                    Toggle("Send When Clipward Opens", isOn: $autoSend)
                     if autoSend {
                         NavigationLink("Allow Pasting Without Asking") { PasteAccessHelp() }
                     }
@@ -29,7 +29,7 @@ struct SettingsView: View {
                         }
                     }
                 } header: { Text("Sending").textCase(nil) } footer: {
-                    Text("Clip It keeps syncing for about 30 seconds after you leave it, then pauses until you come back.")
+                    Text("Clipward keeps syncing for about 30 seconds after you leave it, then pauses until you come back.")
                 }
                 .listRowBackground(Theme.card)
 
@@ -96,11 +96,11 @@ private struct PasteAccessHelp: View {
     var body: some View {
         Form {
             Section {
-                Text("iOS asks before Clip It reads what you copied in another app. To stop it asking each time:")
-                Text("1. Open Clip It in the Settings app.\n2. Tap Paste from Other Apps.\n3. Choose Allow.")
+                Text("iOS asks before Clipward reads what you copied in another app. To stop it asking each time:")
+                Text("1. Open Clipward in the Settings app.\n2. Tap Paste from Other Apps.\n3. Choose Allow.")
                 Button("Open Settings") { openLink(UIApplication.openSettingsURLString) }
             } footer: {
-                Text("Paste from Other Apps shows up after Clip It has asked once.")
+                Text("Paste from Other Apps shows up after Clipward has asked once.")
             }
             .listRowBackground(Theme.card)
         }
@@ -119,15 +119,15 @@ private struct FasterSendingHelp: View {
             .listRowBackground(Theme.card)
 
             Section {
-                Text("Say \u{201C}Send clipboard with Clip It.\u{201D}")
+                Text("Say \u{201C}Send clipboard with Clipward.\u{201D}")
             } header: { Text("Siri").textCase(nil) }
             .listRowBackground(Theme.card)
 
             Section {
-                Text("1. In Shortcuts, make a shortcut with Get Clipboard, then Clip It's Send Text.\n2. In the Settings app, go to Accessibility > Touch > Back Tap > Double Tap and choose that shortcut.")
+                Text("1. In Shortcuts, make a shortcut with Get Clipboard, then Clipward's Send Text.\n2. In the Settings app, go to Accessibility > Touch > Back Tap > Double Tap and choose that shortcut.")
                 Button("Open Shortcuts") { openLink("shortcuts://create-shortcut") }
             } header: { Text("Back Tap").textCase(nil) } footer: {
-                Text("Double-tap the back of your iPhone to send what you copied, without opening Clip It.")
+                Text("Double-tap the back of your iPhone to send what you copied, without opening Clipward.")
             }
             .listRowBackground(Theme.card)
         }

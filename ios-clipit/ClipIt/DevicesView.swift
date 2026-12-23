@@ -128,7 +128,7 @@ struct DevicesView: View {
                         }
                     }
                 } header: { Text("Other Devices").textCase(nil) } footer: {
-                    Text(engine.running ? "Looking for devices on this Wi-Fi. Open Clip It on another device to pair it." : "Paused")
+                    Text(engine.running ? "Looking for devices on this Wi-Fi. Open Clipward on another device to pair it." : "Paused")
                 }
                 .listRowBackground(Theme.card)
 

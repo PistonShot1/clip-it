@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Clip It",
+  "productName": "Clipward",
   "version": "0.1.0",
   "identifier": "co.quantyr.clipit",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Clip It",
+        "title": "Clipward",
         "width": 400,
         "height": 600,
         "resizable": false,
