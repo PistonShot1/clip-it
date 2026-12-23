@@ -130,6 +130,12 @@ impl Store {
         (store, identity)
     }
 
+    /// An in-memory store that never touches the credential store. Don't call anything that saves.
+    #[cfg(test)]
+    pub fn empty_for_test() -> Self {
+        Self { path: PathBuf::new(), data: StoreFile::default() }
+    }
+
     fn save(&self) {
         if let Ok(json) = serde_json::to_string_pretty(&self.data) {
             let _ = fs::write(&self.path, json);
