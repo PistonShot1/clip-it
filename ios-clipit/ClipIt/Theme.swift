@@ -8,6 +8,9 @@ enum Theme {
     static let accent = adaptive(light: 0x007A85, dark: 0x2EE6F0)
     /// Text on top of `accent`.
     static let onAccent = adaptive(light: 0xFFFFFF, dark: 0x00191B)
+    /// For controls that always draw white on the tint (PasteButton's text, a switch's knob):
+    /// the deeper teal in dark mode too.
+    static let deepAccent = adaptive(light: 0x007A85, dark: 0x007A85)
     static let background = adaptive(light: 0xF2F3F5, dark: 0x15191B)
     static let card = adaptive(light: 0xFFFFFF, dark: 0x1F2527)
     static let secondary = adaptive(light: 0x56666A, dark: 0x9FB0B5)

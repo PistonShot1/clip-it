@@ -18,7 +18,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Send When Clipward Opens", isOn: $autoSend)
+                    Toggle("Send When Clipward Opens", isOn: $autoSend).tint(Theme.deepAccent)
                     if autoSend {
                         NavigationLink("Allow Pasting Without Asking") { PasteAccessHelp() }
                     }

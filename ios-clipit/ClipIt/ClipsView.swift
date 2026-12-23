@@ -13,6 +13,7 @@ struct ClipsView: View {
     @State private var deviceFilter: String = ""     // "" = any device
     @State private var newestFirst = true
     @FocusState private var composerFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Clips are shown a page at a time; the next page loads when the last row appears.
     private static let page = 10
     @State private var shownCount = Self.page
@@ -96,8 +97,12 @@ struct ClipsView: View {
     /// One button at a time: Paste (no "Allow Paste" prompt) while the field is empty,
     /// then Send for what's in it.
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            TextField("Type text to send", text: $draft, axis: .vertical)
+        // The largest text sizes put the button under the field, so neither is cut off.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))
+        return layout {
+            TextField(typeSize.isAccessibilitySize ? "Text to send" : "Type text to send", text: $draft, axis: .vertical)
                 .lineLimit(1...6)
                 .focused($composerFocused)
                 .padding(.vertical, 8)
@@ -107,7 +112,7 @@ struct ClipsView: View {
                 }
                 .labelStyle(.titleOnly)
                 .buttonBorderShape(.capsule)
-                .tint(Theme.accent)
+                .tint(Theme.deepAccent)
             } else {
                 Button("Send", action: send).primaryButton()
             }
@@ -197,7 +202,11 @@ struct ClipRow: View {
                     Text(item.date.formatted(date: .omitted, time: .shortened))
                         .foregroundStyle(Theme.secondary).monospacedDigit()
                 }
-                .accessibilityElement(children: .combine)
+                // Keeps the buttons at the trailing edge when the time is on its own line.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                // Without the arrow, which VoiceOver would read as "Up" or "Down".
+                .accessibilityLabel("\(item.direction == "in" ? "From" : "To") \(item.device), \(item.date.formatted(date: .omitted, time: .shortened))")
                 Group {
                     Button { ClipboardSender.shared.copyLocally(item.text) } label: { target("doc.on.doc") }
                         .accessibilityLabel("Copy")
@@ -205,6 +214,7 @@ struct ClipRow: View {
                         Button { ClipboardSender.shared.sendTyped(item.text) } label: { Label("Send Again", systemImage: "paperplane") }
                         ShareLink(item: item.text)
                         Button(role: .destructive) { SyncEngine.shared.deleteClip(item.id) } label: { Label("Delete", systemImage: "trash") }
+                            .tint(.red) // the app's tint would color the icon
                     } label: { target("ellipsis") }
                         .accessibilityLabel("More")
                 }

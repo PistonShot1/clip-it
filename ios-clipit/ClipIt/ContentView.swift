@@ -27,6 +27,8 @@ struct ContentView: View {
                                 )
                         }
                     }
+                    // Larger text would split "Devices" over two lines in this narrow column.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .navigationTitle("Clipward")
                 } detail: {
                     screen(tab)
