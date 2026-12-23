@@ -1,0 +1,5 @@
+<resources>
+    <!-- Window background before Compose draws; same as `surface` in ui/Theme.kt. -->
+    <color name="window_background">#F4FAFA</color>
+    <color name="launcher_background">#534AB7</color>
+</resources>

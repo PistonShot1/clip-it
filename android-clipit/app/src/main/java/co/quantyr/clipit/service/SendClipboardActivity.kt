@@ -28,7 +28,7 @@ class SendClipboardActivity : Activity() {
         SyncEngine.init(this)
         SyncService.start(this) // make sure the engine is running
 
-        // Shared text from another app ("Share → Clip It") doesn't need clipboard access.
+        // Shared text from another app ("Share → Clipward") doesn't need clipboard access.
         if (intent?.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)
             handled = true
