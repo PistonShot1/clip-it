@@ -216,7 +216,12 @@ impl Engine {
     // ---------- state for the UI ----------
 
     pub fn snapshot(&self) -> UiState {
-        let inner = self.inner.lock().unwrap();
+        Self::build_state(&self.me, self.auto_send.load(Ordering::Relaxed), &self.store, &self.inner)
+    }
+
+    /// Separate from [Self::snapshot] so it can be tested without a Tauri `AppHandle`.
+    fn build_state(me: &Me, auto_send: bool, store: &Mutex<Store>, inner: &Mutex<Inner>) -> UiState {
+        let inner = inner.lock().unwrap();
         let mut connections: Vec<UiConn> = inner
             .conns
             .iter()
@@ -241,19 +246,25 @@ impl Engine {
                 addrs: d.addrs.iter().map(|a| a.to_string()).collect(),
             })
             .collect();
+        // Lock once: a guard taken inside the struct literal lives until the whole literal is
+        // built, so a second `store.lock()` in there would deadlock.
+        let (trusted, retention_days) = {
+            let store = store.lock().unwrap();
+            (store.trusted(), store.retention_days())
+        };
         UiState {
-            me: self.me.clone(),
-            auto_send: self.auto_send.load(Ordering::Relaxed),
+            me: me.clone(),
+            auto_send,
             connections,
             discovered,
-            trusted: self.store.lock().unwrap().trusted(),
+            trusted,
             paused: inner.paused.iter().cloned().collect(),
             history: inner.history.iter().cloned().collect(),
             events: {
                 let now = now_ms();
                 inner.events.iter().filter(|e| now - e.ts < EVENT_TTL_MS).cloned().collect()
             },
-            retention_days: self.store.lock().unwrap().retention_days(),
+            retention_days,
         }
     }
 
@@ -774,5 +785,26 @@ impl Engine {
 
     pub fn request_send_now(&self) {
         let _ = self.clip_tx.send(ClipCmd::SendNow);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Locking `store` twice while building the state once froze the app on launch (blank
+    /// panel). Runs on its own thread so a deadlock fails the test instead of hanging it.
+    #[test]
+    fn build_state_does_not_deadlock() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let me = Me { id: "me".into(), name: "Mac".into(), port: PORT };
+            let store = Mutex::new(Store::empty_for_test());
+            let inner = Mutex::new(Inner::default());
+            let state = Engine::build_state(&me, true, &store, &inner);
+            let _ = tx.send(state.retention_days);
+        });
+        let days = rx.recv_timeout(Duration::from_secs(5)).expect("build_state deadlocked");
+        assert_eq!(days, 1);
     }
 }
