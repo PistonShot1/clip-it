@@ -21,12 +21,14 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,6 +77,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import co.quantyr.clipit.R
@@ -281,7 +284,7 @@ private fun Screen(
     }
 }
 
-/** App bar plus a centered column: content never stretches across a tablet. */
+/** App bar plus a centered column: neither the title nor the content stretches across a tablet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Page(
@@ -293,20 +296,25 @@ private fun Page(
 ) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).nestedScroll(scroll.nestedScrollConnection)) {
-        TopAppBar(
-            title = {
-                Text(
-                    title,
-                    style = if (onBack == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() },
-                )
-            },
-            navigationIcon = {
-                if (onBack != null) IconButton(onClick = onBack) { Icon(painterResource(R.drawable.md_arrow_back), "Back") }
-            },
-            actions = { if (status != null) SyncStatus(status) },
-            scrollBehavior = scroll,
-        )
+        BoxWithConstraints {
+            val side = ((this.maxWidth - maxWidth.dp) / 2).coerceAtLeast(0.dp)
+            TopAppBar(
+                title = {
+                    Text(
+                        title,
+                        style = if (onBack == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                navigationIcon = {
+                    if (onBack != null) IconButton(onClick = onBack) { Icon(painterResource(R.drawable.md_arrow_back), "Back") }
+                },
+                actions = { if (status != null) SyncStatus(status) },
+                // Lines the title up with the content; the bar's color still fills the width.
+                windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = side, right = side)),
+                scrollBehavior = scroll,
+            )
+        }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             content(Modifier.widthIn(max = maxWidth.dp).fillMaxSize())
         }
