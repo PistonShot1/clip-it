@@ -8,9 +8,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Rect, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Rect, WebviewWindow, WindowEvent};
 
 const TRAY_ID: &str = "main";
 /// Gap between the icon (or screen edge) and the panel, in logical pixels.
@@ -56,8 +56,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     let name = app.package_info().name.clone();
     let open = MenuItem::with_id(app, "open", format!("Open {name}"), true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     let quit = MenuItem::with_id(app, "quit", format!("Quit {name}"), true, Some("CmdOrCtrl+Q"))?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &settings, &PredefinedMenuItem::separator(app)?, &quit])?;
 
     let builder = TrayIconBuilder::with_id(TRAY_ID);
     // macOS: monochrome template image that follows the menu bar's light/dark appearance.
@@ -73,6 +74,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show(app, None),
+            "settings" => {
+                show(app, None);
+                let _ = app.emit("open-settings", ());
+            }
             "quit" => app.exit(0),
             _ => {}
         })

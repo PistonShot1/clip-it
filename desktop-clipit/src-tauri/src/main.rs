@@ -6,6 +6,7 @@ mod clipboard;
 mod clipdb;
 mod crypto;
 mod engine;
+mod login_item;
 mod panel;
 mod protocol;
 mod store;
@@ -100,6 +101,17 @@ fn set_retention_days(engine: State<'_, Arc<Engine>>, days: u32) {
     engine.set_retention_days(days);
 }
 
+/// `None` where the system has no such setting.
+#[tauri::command]
+fn get_open_at_login() -> Option<bool> {
+    login_item::get()
+}
+
+#[tauri::command]
+fn set_open_at_login(enabled: bool) -> bool {
+    login_item::set(enabled)
+}
+
 #[tauri::command]
 fn get_analytics_enabled() -> bool {
     analytics::get().is_some_and(|a| a.is_enabled())
@@ -142,6 +154,8 @@ fn main() {
             clear_history,
             set_auto_send,
             set_retention_days,
+            get_open_at_login,
+            set_open_at_login,
             get_analytics_enabled,
             set_analytics_enabled,
             show_panel,

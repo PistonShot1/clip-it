@@ -10,10 +10,14 @@ const STATUS_LABEL = {
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const empty = (msg) => `<div class="empty">${msg}</div>`;
+const empty = (msg) => `<p class="note">${msg}</p>`;
+const icon = (name, cls = "") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-const PLATFORM_BADGE = { ios: "iOS", android: "And", macos: "Mac", mac: "Mac", desktop: "PC", windows: "Win", linux: "Lnx" };
-const badgeFor = (p) => `<div class="badge-icon">${PLATFORM_BADGE[(p ?? "").toLowerCase()] ?? "•"}</div>`;
+const PLATFORMS = {
+  ios: ["phone", "iPhone or iPad"], android: ["phone", "Android"], macos: ["laptop", "Mac"], mac: ["laptop", "Mac"],
+  windows: ["desktop", "Windows"], linux: ["desktop", "Linux"], desktop: ["desktop", "Computer"],
+};
+const platformOf = (p) => PLATFORMS[(p ?? "").toLowerCase()] ?? ["desktop", p ?? ""];
 
 function knownRows(s) {
   return s.trusted.map((t) => {
@@ -41,7 +45,6 @@ function unknownRows(s) {
 }
 
 const KNOWN_LABEL = { connected: "Connected", connecting: "Connecting…", disconnected: "Disconnected", offline: "Not on this Wi-Fi" };
-const KNOWN_DOT = { connected: "ok", connecting: "warn", disconnected: "", offline: "" };
 
 function render(s) {
   state = s;
@@ -51,54 +54,40 @@ function render(s) {
   $("auto").checked = s.autoSend;
 
   const known = knownRows(s);
-  $("known").innerHTML = known.length
-    ? known.map((k) => `
-      <div class="card">
-        <div class="row">
-          ${badgeFor(k.platform)}
-          <div class="grow">
-            <div class="name">${esc(k.name)}</div>
-            <div class="muted status"><span class="dot ${KNOWN_DOT[k.status]}"></span>${KNOWN_LABEL[k.status]}</div>
-          </div>
-        </div>
-        <div class="actions">
-          <button class="ghost-danger" data-forget="${esc(k.id)}">Forget</button>
-          ${k.status === "connected" || k.status === "connecting" ? `<button class="outline" data-disconnect="${esc(k.id)}">Disconnect</button>` : ""}
-          ${k.status === "disconnected" ? `<button class="primary small" data-connect="${esc(k.id)}">Connect</button>` : ""}
-        </div>
-      </div>`).join("")
-    : empty("Devices you pair with show up here and reconnect on their own.");
+  setHtml("known", known.length
+    ? `<div class="group">${known.map((k) => `
+      <div class="row" data-device="${esc(k.id)}">
+        ${icon(platformOf(k.platform)[0], "device-icon")}
+        <div class="grow"><div class="name ellipsis">${esc(k.name)}</div><small>${KNOWN_LABEL[k.status]}</small></div>
+        ${k.status === "disconnected" ? `<button data-connect="${esc(k.id)}">Connect</button>` : ""}
+        <button class="icon" data-device-menu="${esc(k.id)}" title="More" aria-label="More for ${esc(k.name)}" aria-haspopup="menu">${icon("more")}</button>
+      </div>`).join("")}</div>`
+    : empty("Devices you pair with show up here and reconnect on their own."));
 
   const unknown = unknownRows(s);
-  $("unknown").innerHTML = unknown.length
-    ? unknown.map((u) => {
+  setHtml("unknown", (unknown.length
+    ? `<div class="group">${unknown.map((u) => {
       const c = u.conn;
-      const right = !c ? `<button class="primary small" data-pair="${esc(u.id)}">Pair</button>`
-        : c.status === "needs_approval" ? "" : `<span class="muted">${STATUS_LABEL[c.status] ?? c.status}</span>`;
+      const pairing = c?.status === "needs_approval";
+      const right = !c ? `<button class="primary" data-pair="${esc(u.id)}">Pair</button>`
+        : pairing ? "" : `<small>${STATUS_LABEL[c.status] ?? c.status}</small>`;
       return `
-      <div class="card">
+      <div>
         <div class="row">
-          ${badgeFor(u.platform)}
-          <div class="grow">
-            <div class="name">${esc(u.name)}</div>
-            <div class="muted">${esc([u.platform, u.detail].filter(Boolean).join(" · "))}</div>
-          </div>
+          ${icon(platformOf(u.platform)[0], "device-icon")}
+          <div class="grow"><div class="name ellipsis">${esc(u.name)}</div><small>${pairing ? `Does this code match the one on ${esc(u.name)}?` : esc(platformOf(u.platform)[1])}</small></div>
           ${right}
         </div>
-        ${c?.status === "needs_approval" ? `
-          <div class="muted" style="margin-top:10px">Check the same code shows on ${esc(u.name)}:</div>
-          <div class="code">${esc(c.code)}</div>
-          <div class="actions">
-            <button class="outline" data-reject="${c.connId}">Reject</button>
-            <button class="primary small" data-accept="${c.connId}">Accept</button>
-          </div>` : ""}
+        ${pairing ? `<div class="pairing">
+          <div class="code" aria-label="${esc([...String(c.code)].join(" "))}">${esc(String(c.code).replace(/^(\d{3})(\d{3})$/, "$1 $2"))}</div>
+          <div class="actions"><button data-reject="${c.connId}">Cancel</button><button class="primary" data-accept="${c.connId}">Pair</button></div>
+        </div>` : ""}
       </div>`;
-    }).join("")
-    : empty("Searching this Wi-Fi… Open Clip It on another device to pair it.");
+    }).join("")}</div>` : "") + empty("Looking for devices on this Wi-Fi. Open Clip It on another device to pair it."));
 
   renderHistory();
 
-  $("events-count").textContent = s.events.length;
+  $("events-count").textContent = `Last 24 hours, ${s.events.length} ${s.events.length === 1 ? "event" : "events"}`;
   renderEvents();
   renderRetention();
 
@@ -108,7 +97,7 @@ function render(s) {
   badge.hidden = pending === 0;
   badge.textContent = pending;
   if (pending > lastPending) {
-    showTab("devices");
+    showView("devices");
     // The panel hides when it loses focus; bring it back so the code can be confirmed.
     invoke("show_panel");
   }
@@ -116,6 +105,18 @@ function render(s) {
 }
 
 let state = null;
+
+const rendered = new Map();
+/** Only touches the page when something changed, so focus and scrolling survive state updates. */
+function setHtml(id, html) {
+  const el = $(id);
+  if (rendered.get(id) === html) return;
+  rendered.set(id, html);
+  // Rebuilding the list drops keyboard focus: put it back on the same button.
+  const f = el.contains(document.activeElement) ? Object.entries(document.activeElement.dataset)[0] : null;
+  el.innerHTML = html;
+  if (f) [...el.querySelectorAll("button")].find((b) => b.dataset[f[0]] === f[1])?.focus();
+}
 
 // ---------- connection log: virtualized, only the lines in view are rendered ----------
 
@@ -128,7 +129,7 @@ function renderEvents() {
   if (!ev.length) {
     inner.style.height = "";
     inner.style.paddingTop = "";
-    inner.innerHTML = `<div class="term-line prompt">$ waiting for devices…</div>`;
+    inner.innerHTML = `<div class="log-line"><span class="t">No events yet</span></div>`;
     eventsKey = "";
     return;
   }
@@ -142,30 +143,33 @@ function renderEvents() {
   inner.style.paddingTop = `${first * LINE_H}px`;
   inner.style.boxSizing = "border-box";
   inner.innerHTML = ev.slice(first, last).map((e) =>
-    `<div class="term-line"><span class="t">${clockOf(e.ts)}</span> <span class="d">${esc(e.device)}</span> <span class="${eventClass(e.text)}">${esc(e.text)}</span></div>`).join("");
+    `<div class="log-line"><span class="t">${clockOf(e.ts)}</span> <span>${esc(e.device)}</span> <span class="${eventClass(e.text)}">${esc(e.text)}</span></div>`).join("");
 }
 $("events").addEventListener("scroll", renderEvents, { passive: true });
 
 // ---------- clip retention ----------
 
-let retentionEditing = false;
+const RETENTION_PRESETS = [1, 7, 30];
+let customRetention = false; // "Custom…" was picked and no number saved yet
 
 function renderRetention() {
   const days = state?.retentionDays ?? 1;
-  document.querySelectorAll("#retention-presets button").forEach((b) => b.classList.toggle("on", Number(b.dataset.days) === days));
-  if (!retentionEditing) $("retention-days").value = days;
-  $("retention-note").textContent = `Clips are deleted ${days === 1 ? "after 1 day" : `after ${days} days`}.`;
+  const custom = customRetention || !RETENTION_PRESETS.includes(days);
+  $("retention").value = custom ? "custom" : String(days);
+  $("retention-custom").hidden = !custom;
+  if (document.activeElement !== $("retention-days")) $("retention-days").value = days;
 }
 
-function saveRetention(days) {
-  days = Math.round(Number(days));
-  if (!Number.isFinite(days) || days < 1) { $("retention-note").textContent = "Enter a number of days, 1 or more."; return; }
-  days = Math.min(days, 3650);
-  retentionEditing = false;
-  invoke("set_retention_days", { days });
+function saveRetention(value) {
+  const days = Math.round(Number(value));
+  if (!Number.isFinite(days) || days < 1) { toast("Enter 1 to 3650 days"); renderRetention(); return; }
+  invoke("set_retention_days", { days: Math.min(days, 3650) });
 }
-$("retention-days").addEventListener("input", () => (retentionEditing = true));
-$("retention-days").addEventListener("keydown", (e) => { if (e.key === "Enter") saveRetention(e.target.value); });
+$("retention").addEventListener("change", (e) => {
+  customRetention = e.target.value === "custom";
+  if (customRetention) { renderRetention(); $("retention-days").select(); } else { $("retention-custom").hidden = true; saveRetention(e.target.value); }
+});
+$("retention-days").addEventListener("change", (e) => saveRetention(e.target.value));
 
 function eventClass(text) {
   if (text.startsWith("Disconnected") || text.startsWith("Forgotten")) return "bad";
@@ -195,9 +199,6 @@ const filters = { dir: "all", device: "", sort: "new" };
 const PAGE = 10;
 let pageCount = PAGE;
 let listKey = "";
-const COPY_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>`;
-
-const DELETE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.100 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.500-5-1-1h-5l-1 1H5v2h14V4h-3.500z"/></svg>`;
 
 function shownClips() {
   const q = $("q").value.trim().toLowerCase();
@@ -215,8 +216,8 @@ function renderHistory() {
   const searching = filtering || $("q").value.trim();
   const shown = shownClips();
   $("filter-dot").hidden = !filtering;
-  $("clear-filters").hidden = !searching;
-  $("clips-head").textContent = searching ? `${shown.length} of ${all.length} clips` : "Recent";
+  $("result-head").hidden = !searching;
+  $("clips-head").textContent = `${shown.length} of ${all.length} clips`;
 
   const devices = [...new Set(all.flatMap((h) => h.device.split(", ")))].sort();
   const sel = $("device-filter");
@@ -228,9 +229,9 @@ function renderHistory() {
   if (key !== listKey) { listKey = key; pageCount = PAGE; }
   const page = shown.slice(0, pageCount);
 
-  $("history").innerHTML = !all.length ? empty("Nothing yet. Type above, or copy something to send it to your paired devices.")
+  setHtml("history", !all.length ? empty("Nothing yet. Type above, or copy something to send it to your paired devices.")
     : !shown.length ? empty("No clips match.")
-    : renderClips(page);
+    : renderClips(page));
   const more = $("history-more");
   more.hidden = shown.length <= page.length;
   more.textContent = `Showing ${page.length} of ${shown.length}. Scroll for more.`;
@@ -245,72 +246,163 @@ const moreObserver = new IntersectionObserver((entries) => {
   if (pageCount >= shownClips().length) return;
   pageCount += PAGE;
   renderHistory();
-}, { root: document.querySelector(".scroll"), rootMargin: "0px 0px 200px 0px" });
+}, { root: $("view-clips"), rootMargin: "0px 0px 200px 0px" });
 
 function renderClips(clips) {
   let out = "", day = null;
   for (const h of clips) {
     const label = dayLabel(h.ts);
-    if (label !== day) { out += `<div class="day">${label}</div>`; day = label; }
+    if (label !== day) { out += `${day ? "</div>" : ""}<h2>${label}</h2><div class="group">`; day = label; }
     const incoming = h.direction === "in";
     out += `
-      <article class="clip-card ${h.direction}">
+      <article class="clip-row" data-clip="${esc(h.id)}">
         <div class="clip-meta">
-          <span class="dir">${incoming ? "↓" : "↑"}</span>
-          <span>${incoming ? "From" : "To"} <strong>${esc(h.device)}</strong></span>
+          ${icon(incoming ? "in" : "out")}
+          <span class="ellipsis">${incoming ? "From" : "To"} <strong>${esc(h.device)}</strong></span>
           <span class="time">${timeOf(h.ts)}</span>
-          <button class="icon" data-copy="${esc(h.id)}" title="Copy">${COPY_SVG}</button>
-          <button class="icon" data-delete="${esc(h.id)}" title="Delete">${DELETE_SVG}</button>
+          <button class="icon" data-copy="${esc(h.id)}" title="Copy" aria-label="Copy">${icon("copy")}</button>
+          <button class="icon" data-clip-menu="${esc(h.id)}" title="More" aria-label="More" aria-haspopup="menu">${icon("more")}</button>
         </div>
         <div class="clip">${esc(h.text)}</div>
-        ${h.text.length > 280 || h.text.split("\n").length > 6 ? `<button class="more" data-more>Show more</button>` : ""}
+        ${h.text.length > 280 || h.text.split("\n").length > 6 ? `<button class="link more" data-more>Show more</button>` : ""}
       </article>`;
   }
-  return out;
+  return out + (day ? "</div>" : "");
 }
 
-function showTab(name) {
-  $("title").textContent = name === "devices" ? "Devices" : "Clips";
-  document.querySelectorAll(".bottom-nav [data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
-  document.querySelectorAll("main.tab").forEach((m) => (m.hidden = m.id !== `tab-${name}`));
+// ---------- views: Clips and Devices are tabs; Settings and the log open over them ----------
+
+let view = "clips", lastTab = "clips";
+
+function showView(name) {
+  if (name === "back") name = lastTab;
+  view = name;
+  const isTab = name === "clips" || name === "devices";
+  if (isTab) lastTab = name;
+  closePopovers();
+  $("main-bar").hidden = !isTab;
+  document.querySelectorAll("main.view").forEach((m) => (m.hidden = m.id !== `view-${name}`));
+  document.querySelectorAll('[role="tab"]').forEach((b) => {
+    b.setAttribute("aria-selected", b.dataset.view === name);
+    b.tabIndex = b.dataset.view === name ? 0 : -1;
+  });
+  if (name === "log") { eventsKey = ""; renderEvents(); }
+  if (name === "settings") { customRetention = false; renderRetention(); }
+  if (!isTab) $(`${name}-title`).focus();
 }
+
+// Left and right arrows move between the tabs.
+document.querySelector('[role="tablist"]').addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  showView(view === "clips" ? "devices" : "clips");
+  $(`tab-btn-${view}`).focus();
+});
+
+// ---------- menus ----------
+
+let menuOpener = null;
+
+function setFilterOpen(open) {
+  $("filter-pop").hidden = !open;
+  $("filter-btn").setAttribute("aria-expanded", open);
+}
+function closePopovers() { setFilterOpen(false); closeMenu(); }
+function closeMenu() { $("menu").hidden = true; menuOpener = null; }
+
+/** `at` is the button that opened it, or a mouse event for a right click. */
+function openMenu(at, items) {
+  closePopovers();
+  const menu = $("menu");
+  menu.replaceChildren(...items.filter(Boolean).map(({ label, run, danger }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.textContent = label;
+    if (danger) b.className = "danger";
+    b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); run(); });
+    return b;
+  }));
+  menu.hidden = false;
+  const r = at instanceof Element ? at.getBoundingClientRect() : { right: at.clientX + menu.offsetWidth, top: at.clientY, bottom: at.clientY };
+  menuOpener = at instanceof Element ? at : null;
+  const below = r.bottom + 4;
+  menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${below + menu.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - menu.offsetHeight - 4) : below}px`;
+  menu.firstElementChild.focus();
+}
+$("menu").addEventListener("keydown", (e) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const all = [...$("menu").children];
+  all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+});
+
+function clipMenu(id) {
+  const h = state?.history.find((x) => x.id === id);
+  return h && [
+    { label: "Copy", run: () => { invoke("copy_text", { text: h.text }); toast("Copied"); } },
+    { label: "Send Again", run: () => invoke("send_text", { text: h.text }) },
+    { label: "Delete", danger: true, run: () => invoke("delete_clip", { id }) },
+  ];
+}
+function deviceMenu(id) {
+  const k = state && knownRows(state).find((x) => x.id === id);
+  return k && [
+    (k.status === "connected" || k.status === "connecting") && { label: "Disconnect", run: () => invoke("disconnect_device", { peerId: id }) },
+    k.status === "disconnected" && { label: "Connect", run: () => invoke("connect_device", { peerId: id }) },
+    { label: "Forget…", danger: true, run: () => confirmForget(id) },
+  ];
+}
+document.addEventListener("contextmenu", (e) => {
+  // Text fields and selected text keep the system's own menu.
+  if (e.target.closest("textarea, input") || String(getSelection())) return;
+  e.preventDefault();
+  const clip = e.target.closest("[data-clip]"), device = e.target.closest("[data-device]");
+  const items = clip ? clipMenu(clip.dataset.clip) : device ? deviceMenu(device.dataset.device) : null;
+  if (items) openMenu(e, items);
+});
 
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!t) return;
-  if (t.dataset.tab) showTab(t.dataset.tab);
+  if (t.dataset.view) showView(t.dataset.view);
   if (t.dataset.accept) invoke("accept_pair", { connId: Number(t.dataset.accept) });
   if (t.dataset.reject) invoke("reject_pair", { connId: Number(t.dataset.reject) });
   if (t.dataset.pair) invoke("pair_device", { peerId: t.dataset.pair });
   if (t.dataset.connect) invoke("connect_device", { peerId: t.dataset.connect });
   if (t.dataset.disconnect) invoke("disconnect_device", { peerId: t.dataset.disconnect });
-  if (t.dataset.forget) confirmForget(t.dataset.forget);
+  const opener = t === menuOpener;
+  if (opener) closeMenu();
+  else if (t.dataset.deviceMenu) { const m = deviceMenu(t.dataset.deviceMenu); if (m) openMenu(t, m); }
+  else if (t.dataset.clipMenu) { const m = clipMenu(t.dataset.clipMenu); if (m) openMenu(t, m); }
   if (t.id === "send") invoke("send_clipboard_now");
   if (t.id === "send-text") sendDraft();
   if (t.dataset.copy) {
     const h = state?.history.find((x) => x.id === t.dataset.copy);
-    if (h) { invoke("copy_text", { text: h.text }); t.classList.add("done"); setTimeout(() => t.classList.remove("done"), 900); }
+    if (h) {
+      invoke("copy_text", { text: h.text });
+      t.classList.add("done");
+      t.innerHTML = icon("check");
+      setTimeout(() => { t.classList.remove("done"); t.innerHTML = icon("copy"); }, 1200);
+    }
   }
-  if (t.dataset.delete) invoke("delete_clip", { id: t.dataset.delete });
   if (t.id === "clear-history") confirmClear();
   if (t.hasAttribute("data-more")) {
     const clip = t.previousElementSibling;
     clip.classList.toggle("open");
     t.textContent = clip.classList.contains("open") ? "Show less" : "Show more";
   }
-  if (t.id === "filter-btn") $("filter-pop").hidden = !$("filter-pop").hidden;
-  if (t.id === "retention-btn") { retentionEditing = false; renderRetention(); $("retention-pop").hidden = !$("retention-pop").hidden; }
-  if (t.dataset.days) saveRetention(t.dataset.days);
-  if (t.id === "retention-save") saveRetention($("retention-days").value);
+  if (t.id === "filter-btn") setFilterOpen($("filter-pop").hidden);
   const seg = t.closest(".seg[data-group]");
   if (seg) {
-    seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === t));
+    seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === t));
     filters[seg.dataset.group] = t.dataset.val;
     renderHistory();
   }
   if (t.id === "clear-filters") {
     $("q").value = ""; filters.dir = "all"; filters.device = ""; filters.sort = "new"; $("device-filter").value = "";
-    document.querySelectorAll(".seg[data-group]").forEach((sg) => sg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === 0)));
+    document.querySelectorAll(".seg[data-group]").forEach((sg) => sg.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", i === 0)));
     renderHistory();
   }
 });
@@ -325,7 +417,6 @@ function confirmForget(peerId) {
 
 function confirmClear() {
   const dlg = $("clear-dialog");
-  $("retention-pop").hidden = true;
   dlg.onclose = () => { if (dlg.returnValue === "clear") invoke("clear_history"); };
   dlg.returnValue = "";
   dlg.showModal();
@@ -342,12 +433,12 @@ function toast(text) {
 // Drop log lines as they pass 24 hours old, even if nothing else changes.
 setInterval(() => { if (state) render({ ...state, events: state.events.filter((e) => Date.now() - e.ts < 86400000) }); }, 60000);
 
-// Close the filter popover on any click outside it.
+// Close menus on any click outside them. A click on the button that opened one closes it above.
 document.addEventListener("mousedown", (e) => {
-  const wrap = e.target.closest(".filter-wrap");
-  if (!wrap || !wrap.contains($("filter-pop"))) $("filter-pop").hidden = true;
-  if (!wrap || !wrap.contains($("retention-pop"))) $("retention-pop").hidden = true;
+  if (!e.target.closest(".filter-wrap")) setFilterOpen(false);
+  if (!e.target.closest("#menu") && !(menuOpener && menuOpener.contains(e.target))) closeMenu();
 });
+$("view-clips").addEventListener("scroll", closeMenu, { passive: true });
 $("q").addEventListener("input", renderHistory);
 $("device-filter").addEventListener("change", (e) => { filters.device = e.target.value; renderHistory(); });
 
@@ -362,7 +453,9 @@ function autosize() {
   const d = $("draft");
   d.style.height = "auto";
   d.style.height = Math.min(d.scrollHeight, 140) + "px";
-  $("send-text").disabled = !d.value;
+  // One button at a time: send the clipboard while the field is empty, or what's typed in it.
+  $("send-text").hidden = !d.value;
+  $("send").hidden = !!d.value;
 }
 $("draft").addEventListener("input", autosize);
 $("draft").addEventListener("keydown", (e) => {
@@ -381,8 +474,32 @@ document.documentElement.classList.add(navigator.userAgent.includes("Mac") ? "ma
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
   if (document.querySelector("dialog[open]")) return;
-  if (!$("filter-pop").hidden) { $("filter-pop").hidden = true; return; }
+  if (!$("menu").hidden) { const o = menuOpener; closeMenu(); o?.focus(); return; }
+  if (!$("filter-pop").hidden) { setFilterOpen(false); $("filter-btn").focus(); return; }
+  if (view === "settings") return showView("back");
+  if (view === "log") return showView("devices");
   invoke("hide_panel");
+});
+
+// ⌘, opens Settings and ⌘F searches, as in other Mac apps (Ctrl on Windows and Linux).
+document.addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || document.querySelector("dialog[open]")) return;
+  if (e.key === ",") { e.preventDefault(); showView("settings"); }
+  if (e.key === "f") { e.preventDefault(); showView("clips"); $("q").select(); }
+});
+listen("open-settings", () => showView("settings"));
+
+// "Open at login": null where the system doesn't offer it, and the row stays hidden.
+async function renderLogin() {
+  const on = await invoke("get_open_at_login");
+  $("login-group").hidden = on == null;
+  $("login").checked = !!on;
+}
+renderLogin();
+$("login").addEventListener("change", async (e) => {
+  const ok = await invoke("set_open_at_login", { enabled: e.target.checked });
+  if (!ok) toast("Couldn't change this. Check Login Items in System Settings.");
+  renderLogin();
 });
 
 listen("notice", (e) => toast(e.payload));
