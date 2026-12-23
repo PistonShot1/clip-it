@@ -91,10 +91,11 @@ final class ClipboardSender {
         send(text, force: true, source: "app")
     }
 
-    /// The user typed (or edited) text in the composer and tapped send.
-    func sendTyped(_ text: String) {
+    /// The user typed (or edited) text in the composer, or sent an old clip again.
+    /// `completion` gets the number of devices it went to.
+    func sendTyped(_ text: String, completion: ((Int) -> Void)? = nil) {
         guard !text.isEmpty else { return }
-        send(text, force: true, source: "app")
+        send(text, force: true, source: "app", completion: completion)
     }
 
     /// Copy an old clip back to this pasteboard without sending it again.
@@ -111,12 +112,15 @@ final class ClipboardSender {
     }
 
     /// `source` is only for analytics: "auto", "intent" (Send Clipboard action) or "app".
-    private func send(_ text: String, force: Bool, source: String) {
+    private func send(_ text: String, force: Bool, source: String, completion: ((Int) -> Void)? = nil) {
         let now = Date()
         guard ClipboardPolicy.shouldSend(text: text, last: last, now: now, force: force) else { return }
         last = .init(text: text, at: now)
         engine.sendWhenReady(text, source: source) { [weak self] n in
+            // It went nowhere, so sending it again right away isn't a duplicate.
+            if n == 0 { self?.last = .init(text: nil, at: .distantPast) }
             self?.engine.announce(SyncEngine.resultMessage(n))
+            completion?(n)
         }
     }
 }

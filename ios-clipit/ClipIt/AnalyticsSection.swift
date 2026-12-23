@@ -6,9 +6,9 @@ struct AnalyticsSection: View {
 
     var body: some View {
         Section {
-            Toggle("Share usage stats and crash reports", isOn: $enabled)
+            Toggle("Share Usage Stats and Crash Reports", isOn: $enabled)
                 .onChange(of: enabled) { Analytics.isEnabled = $0 }
-        } footer: {
+        } header: { Text("Privacy").textCase(nil) } footer: {
             Text("Anonymous counts like \"clip sent\" and crash details help improve Clip It. Never your clipboard, device names or network details.")
         }
     }
