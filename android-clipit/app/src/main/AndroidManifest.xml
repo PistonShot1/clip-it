@@ -19,10 +19,10 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.ClipIt">
 
         <!-- Analytics privacy: no advertising ID, no ad personalisation signals,
              no SSAID. Users can also opt out in the app (core/Analytics.kt). -->
@@ -33,7 +33,8 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -61,7 +62,7 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- Clip It keyboard (beta, opt-in): the default keyboard may read the
+        <!-- Clipward keyboard (beta, opt-in): the default keyboard may read the
              clipboard, so copies sync automatically while it is selected. -->
         <service
             android:name=".service.ClipKeyboardService"

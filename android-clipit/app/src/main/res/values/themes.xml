@@ -1,4 +1,8 @@
 <resources>
+    <style name="Theme.ClipIt" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
     <style name="Theme.ClipIt.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsTranslucent">true</item>

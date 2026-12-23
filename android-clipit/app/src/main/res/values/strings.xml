@@ -1,12 +1,12 @@
 <resources>
-    <string name="app_name">Clip It</string>
-    <string name="share_label">Clip It — send to my devices</string>
+    <string name="app_name">Clipward</string>
+    <string name="share_label">Clipward — send to my devices</string>
     <string name="send_clipboard">Send clipboard</string>
     <string name="stop">Stop</string>
     <string name="channel_name">Clipboard sync</string>
-    <string name="notification_title">Clip It is syncing</string>
+    <string name="notification_title">Clipward is syncing</string>
     <string name="devices_channel_name">Device connections</string>
     <string name="notification_text">Clips from your paired devices land on this clipboard.</string>
-    <string name="keyboard_name">Clip It Keyboard (beta)</string>
+    <string name="keyboard_name">Clipward Keyboard (beta)</string>
     <string name="keyboard_subtype">English (US)</string>
 </resources>

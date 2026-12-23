@@ -164,13 +164,44 @@ object SyncEngine {
         main.postDelayed(pruneTick, PRUNE_EVERY_MS)
     }
 
+    // ---------------- deleting clips ----------------
+
+    /** Deletes one clip from this device. False if it was already gone. */
+    fun deleteClip(id: String): Boolean {
+        val removed = synchronized(lock) { history.removeAll { it.id == id } }
+        if (removed) {
+            publish()
+            io.execute { runCatching { clipDb.delete(id) } }
+        }
+        return removed
+    }
+
+    /** Puts back a clip from [deleteClip], where it was. */
+    fun restoreClip(clip: HistoryItem) {
+        synchronized(lock) {
+            if (history.any { it.id == clip.id }) return
+            val at = history.indexOfFirst { it.ts < clip.ts }
+            if (at < 0) history.addLast(clip) else history.add(at, clip)
+        }
+        publish()
+        io.execute { runCatching { clipDb.insert(clip) } }
+    }
+
+    /** Deletes every clip from this device. The connection log stays. */
+    fun clearHistory() {
+        if (!::clipDb.isInitialized) return
+        synchronized(lock) { history.clear() }
+        publish()
+        io.execute { runCatching { clipDb.clear() } }
+    }
+
     @Synchronized
     fun start(context: Context) {
         init(context)
         if (server != null) return
         if (!LocalNetwork.isGranted(appContext)) {
             // Android 17+: without this permission the server and mDNS can't work.
-            log("info", "Allow \"Nearby devices\" in Clip It to find your other devices.", "this device")
+            log("info", "Allow \"Nearby devices\" in Clipward to find your other devices.", "this device")
             publish()
             return
         }
@@ -217,7 +248,7 @@ object SyncEngine {
             LocalNetwork.markBlocked()
             try { s.stop(500) } catch (_: Exception) {}
             server = null
-            log("info", "Allow \"Nearby devices\" in Clip It to find your other devices.", "this device")
+            log("info", "Allow \"Nearby devices\" in Clipward to find your other devices.", "this device")
             publish()
             return
         }
@@ -387,7 +418,7 @@ object SyncEngine {
         // Writing the clipboard from the background is allowed (only reads are restricted).
         main.post {
             val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Clip It", payload.text))
+            cm.setPrimaryClip(ClipData.newPlainText("Clipward", payload.text))
         }
         log("in", payload.text, device)
         Analytics.clipReceived()

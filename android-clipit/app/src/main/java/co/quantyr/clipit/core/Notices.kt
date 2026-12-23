@@ -34,7 +34,7 @@ object Notices {
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_clip)
             .setContentTitle("$name disconnected")
-            .setContentText("Clip It will reconnect when it's back on this Wi-Fi.")
+            .setContentText("Clipward will reconnect when it's back on this Wi-Fi.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

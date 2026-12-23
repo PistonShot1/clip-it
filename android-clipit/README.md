@@ -1,6 +1,6 @@
-# Clip It — Android (Kotlin, native)
+# Clipward — Android (Kotlin, native)
 
-Syncs clipboard text with your other Clip It devices on the **same Wi-Fi**. No server:
+Syncs clipboard text with your other Clipward devices on the **same Wi-Fi**. No server:
 discovery uses mDNS (`NsdManager`), and data goes over an end-to-end encrypted WebSocket
 (see `../PROTOCOL.md`).
 
@@ -51,19 +51,19 @@ On macOS, if `./gradlew` says permission denied: `chmod +x gradlew`.
 
 ## Using it
 
-1. Open the app and allow notifications. A persistent **"Clip It is syncing"**
+1. Open the app and allow notifications. A persistent **"Clipward is syncing"**
    notification means the foreground service is running.
-2. Open Clip It on your desktop (same Wi-Fi). Both apps show a **6-digit code**.
-   Check it matches, then tap **Accept** on both.
+2. Open Clipward on your desktop (same Wi-Fi). Both apps show a **6-digit code**.
+   Check it matches, then tap **Codes match** here and accept on the desktop.
 3. **Desktop → phone:** automatic. Copy on the desktop and it's on the phone's
    clipboard, even with the app in the background.
 4. **Phone → desktop:** Android 10+ doesn't let background apps read the clipboard,
    so sending takes one tap. Pick whichever suits you:
    - **Quick Settings tile:** pull down the shade → edit (✏️) → drag
      **Send clipboard** in. Copy something, then tap the tile.
-   - **Notification action:** tap **Send clipboard** on the Clip It notification.
-   - **Share sheet:** select text in any app → **Share → Clip It**.
-   - **In the app:** the big **Send clipboard** button.
+   - **Notification action:** tap **Send clipboard** on the Clipward notification.
+   - **Share sheet:** select text in any app → **Share → Clipward**.
+   - **In the app:** type or paste into the box on the **Clips** tab, then tap send.
 
    The tile and notification briefly open an invisible activity. That gives the app
    window focus, which is when Android allows the clipboard read; it sends and closes
@@ -74,17 +74,17 @@ On macOS, if `./gradlew` says permission denied: `chmod +x gradlew`.
 | Problem | Fix |
 |---|---|
 | Desktop doesn't show up under "Nearby" | Same Wi-Fi band/network? Guest and office Wi-Fi often block multicast. Some routers have "AP/client isolation", so turn it off. |
-| Connection drops when the phone is idle | Settings → Apps → Clip It → Battery → **Unrestricted** (Samsung/Xiaomi/Oppo are aggressive here). |
+| Connection drops when the phone is idle | Settings → Apps → Clipward → Battery → **Unrestricted** (Samsung/Xiaomi/Oppo are aggressive here). |
 | Tile says "No paired device connected" | Open the app and check the connection shows **Connected**. |
 | Want to see logs | `adb logcat -s ClipIt ClipIt/Discovery` |
 | Debug without a desktop | Run `python ../tools/fake_peer.py <phone-ip> --send hi` from a computer on the same Wi-Fi. |
 
 ## Notes / next steps
 
-- **Clip It Keyboard (beta, opt-in):** Android lets the default keyboard read the
-  clipboard, so while Clip It Keyboard is selected every copy is sent automatically
+- **Clipward Keyboard (beta, opt-in):** Android lets the default keyboard read the
+  clipboard, so while Clipward Keyboard is selected every copy is sent automatically
   (`service/ClipKeyboardService.kt`, rules in `core/AutoSendPolicy.kt`). It's a basic
-  keyboard for now. Turn it on from the card in the app. It never stores or sends
+  keyboard for now. Turn it on from **Settings → Clipward keyboard**. It never stores or sends
   typed text, and skips clips marked sensitive.
 - The private key is in SharedPreferences (app-private). Hardening option: wrap it
   with a key from the Android Keystore.
