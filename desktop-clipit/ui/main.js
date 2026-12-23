@@ -45,8 +45,9 @@ const KNOWN_DOT = { connected: "ok", connecting: "warn", disconnected: "", offli
 
 function render(s) {
   state = s;
-  $("me").textContent = `${s.me.name} · ${s.connections.some((c) => c.status === "ready") ? "connected" : "online"}`;
-  $("me-dot").className = "dot ok";
+  const ready = s.connections.filter((c) => c.status === "ready").map((c) => c.name ?? c.addr);
+  $("me").textContent = ready.length ? `Connected to ${ready.join(", ")}` : "No device connected";
+  $("me-dot").className = ready.length ? "dot ok" : "dot";
   $("auto").checked = s.autoSend;
 
   const known = knownRows(s);
@@ -196,6 +197,8 @@ let pageCount = PAGE;
 let listKey = "";
 const COPY_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>`;
 
+const DELETE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.100 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.500-5-1-1h-5l-1 1H5v2h14V4h-3.500z"/></svg>`;
+
 function shownClips() {
   const q = $("q").value.trim().toLowerCase();
   const out = (state?.history ?? []).filter((h) =>
@@ -257,6 +260,7 @@ function renderClips(clips) {
           <span>${incoming ? "From" : "To"} <strong>${esc(h.device)}</strong></span>
           <span class="time">${timeOf(h.ts)}</span>
           <button class="icon" data-copy="${esc(h.id)}" title="Copy">${COPY_SVG}</button>
+          <button class="icon" data-delete="${esc(h.id)}" title="Delete">${DELETE_SVG}</button>
         </div>
         <div class="clip">${esc(h.text)}</div>
         ${h.text.length > 280 || h.text.split("\n").length > 6 ? `<button class="more" data-more>Show more</button>` : ""}
@@ -287,6 +291,8 @@ document.addEventListener("click", (e) => {
     const h = state?.history.find((x) => x.id === t.dataset.copy);
     if (h) { invoke("copy_text", { text: h.text }); t.classList.add("done"); setTimeout(() => t.classList.remove("done"), 900); }
   }
+  if (t.dataset.delete) invoke("delete_clip", { id: t.dataset.delete });
+  if (t.id === "clear-history") confirmClear();
   if (t.hasAttribute("data-more")) {
     const clip = t.previousElementSibling;
     clip.classList.toggle("open");
@@ -317,6 +323,22 @@ function confirmForget(peerId) {
   dlg.showModal();
 }
 
+function confirmClear() {
+  const dlg = $("clear-dialog");
+  $("retention-pop").hidden = true;
+  dlg.onclose = () => { if (dlg.returnValue === "clear") invoke("clear_history"); };
+  dlg.returnValue = "";
+  dlg.showModal();
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("on"), 4000);
+}
+
 // Drop log lines as they pass 24 hours old, even if nothing else changes.
 setInterval(() => { if (state) render({ ...state, events: state.events.filter((e) => Date.now() - e.ts < 86400000) }); }, 60000);
 
@@ -329,12 +351,12 @@ document.addEventListener("mousedown", (e) => {
 $("q").addEventListener("input", renderHistory);
 $("device-filter").addEventListener("change", (e) => { filters.device = e.target.value; renderHistory(); });
 
-function sendDraft() {
+async function sendDraft() {
   const text = $("draft").value;
   if (!text) return;
-  invoke("send_text", { text });
-  $("draft").value = "";
-  autosize();
+  // Keep the draft when it reached no one, so it can be sent again.
+  const sent = await invoke("send_text", { text });
+  if (sent > 0 && $("draft").value === text) { $("draft").value = ""; autosize(); }
 }
 function autosize() {
   const d = $("draft");
@@ -363,5 +385,6 @@ document.addEventListener("keydown", (e) => {
   invoke("hide_panel");
 });
 
+listen("notice", (e) => toast(e.payload));
 listen("state", (e) => render(e.payload));
 invoke("get_state").then(render);

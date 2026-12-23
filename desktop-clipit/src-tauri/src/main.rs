@@ -10,7 +10,7 @@ mod panel;
 mod protocol;
 mod store;
 
-use std::sync::{atomic::Ordering, mpsc, Arc};
+use std::sync::{mpsc, Arc};
 
 use engine::{Engine, UiState};
 use tauri::{Manager, State};
@@ -51,8 +51,20 @@ fn disconnect_device(engine: State<'_, Arc<Engine>>, peer_id: String) {
 }
 
 #[tauri::command]
-fn send_text(engine: State<'_, Arc<Engine>>, text: String) {
-    engine.broadcast(text, "app");
+fn send_text(engine: State<'_, Arc<Engine>>, text: String) -> usize {
+    let sent = engine.broadcast(text, "app");
+    engine.notice(&clipboard::sent_message(sent));
+    sent
+}
+
+#[tauri::command]
+fn delete_clip(engine: State<'_, Arc<Engine>>, id: String) {
+    engine.delete_clip(&id);
+}
+
+#[tauri::command]
+fn clear_history(engine: State<'_, Arc<Engine>>) {
+    engine.clear_history();
 }
 
 #[tauri::command]
@@ -67,8 +79,7 @@ fn send_clipboard_now(engine: State<'_, Arc<Engine>>) {
 
 #[tauri::command]
 fn set_auto_send(engine: State<'_, Arc<Engine>>, enabled: bool) {
-    engine.auto_send.store(enabled, Ordering::Relaxed);
-    engine.emit();
+    engine.set_auto_send(enabled);
     if let Some(a) = analytics::get() {
         a.auto_send_changed(enabled);
     }
@@ -127,6 +138,8 @@ fn main() {
             send_clipboard_now,
             send_text,
             copy_text,
+            delete_clip,
+            clear_history,
             set_auto_send,
             set_retention_days,
             get_analytics_enabled,

@@ -188,6 +188,7 @@ impl Engine {
     pub fn new(app: AppHandle, store: Store, clip_db: ClipDb, identity: Identity, clip_tx: Sender<ClipCmd>) -> Arc<Self> {
         let me = Me { id: store.id().to_string(), name: store.name().to_string(), port: PORT };
         let my_pub = identity.public_b64();
+        let auto_send = store.auto_send();
         let now = now_ms();
         let inner = Inner {
             events: store
@@ -209,7 +210,7 @@ impl Engine {
             clip_db: Mutex::new(clip_db),
             inner: Mutex::new(inner),
             clip_tx,
-            auto_send: AtomicBool::new(true),
+            auto_send: AtomicBool::new(auto_send),
         })
     }
 
@@ -310,6 +311,32 @@ impl Engine {
         let cutoff = now_ms() - i64::from(days) * 24 * 60 * 60 * 1000;
         self.clip_db.lock().unwrap().delete_older_than(cutoff);
         self.inner.lock().unwrap().history.retain(|h| h.ts >= cutoff);
+    }
+
+    pub fn delete_clip(&self, id: &str) {
+        self.clip_db.lock().unwrap().delete(id);
+        self.inner.lock().unwrap().history.retain(|h| h.id != id);
+        self.emit();
+    }
+
+    pub fn clear_history(&self) {
+        self.clip_db.lock().unwrap().delete_all();
+        self.inner.lock().unwrap().history.clear();
+        self.emit();
+    }
+
+    // ---------- auto-send ----------
+
+    /// Saved, so turning it off still holds after a restart.
+    pub fn set_auto_send(&self, enabled: bool) {
+        self.auto_send.store(enabled, Ordering::Relaxed);
+        self.store.lock().unwrap().set_auto_send(enabled);
+        self.emit();
+    }
+
+    /// Short message for the panel, e.g. how many devices a send reached.
+    pub fn notice(&self, text: &str) {
+        let _ = self.app.emit("notice", text);
     }
 
     // ---------- startup ----------
@@ -644,12 +671,13 @@ impl Engine {
 
     /// Encrypts and sends `text` to every ready peer. `source` ("auto" or "app") is
     /// only used for analytics.
-    pub fn broadcast(&self, text: String, source: &str) {
+    /// Returns how many connected devices it was sent to.
+    pub fn broadcast(&self, text: String, source: &str) -> usize {
         if text.is_empty() {
-            return;
+            return 0;
         }
         let payload = ClipPayload { id: uuid::Uuid::new_v4().to_string(), text: text.clone(), ts: now_ms() };
-        let Ok(plain) = serde_json::to_vec(&payload) else { return };
+        let Ok(plain) = serde_json::to_vec(&payload) else { return 0 };
 
         let mut inner = self.inner.lock().unwrap();
         inner.seen_clips.push_back(payload.id);
@@ -674,6 +702,7 @@ impl Engine {
         }
         drop(inner);
         self.emit();
+        sent_to.len()
     }
 
     pub fn accept_pair(&self, conn_id: u64) {

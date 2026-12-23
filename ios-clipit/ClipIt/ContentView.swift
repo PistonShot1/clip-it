@@ -181,7 +181,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $editingRetention) {
-                RetentionSheet(days: engine.retentionDays) { engine.setRetentionDays($0) }
+                RetentionSheet(days: engine.retentionDays, onSave: { engine.setRetentionDays($0) }, onClear: { engine.clearHistory() })
             }
             // A new search, filter or sort starts again from the first page.
             .onChange(of: query) { _ in shownCount = Self.page }
@@ -259,11 +259,14 @@ struct ContentView: View {
 /// Sets how old clips get before they're deleted: 1 day by default, or any number of days.
 struct RetentionSheet: View {
     let onSave: (Int) -> Void
+    let onClear: () -> Void
+    @State private var confirmingClear = false
     @State private var input: String
     @Environment(\.dismiss) private var dismiss
 
-    init(days: Int, onSave: @escaping (Int) -> Void) {
+    init(days: Int, onSave: @escaping (Int) -> Void, onClear: @escaping () -> Void) {
         self.onSave = onSave
+        self.onClear = onClear
         _input = State(initialValue: String(days))
     }
 
@@ -296,6 +299,16 @@ struct RetentionSheet: View {
                     Text("Delete clips older than")
                 } footer: {
                     Text(valid ? "Clips older than this are deleted from this device." : "Enter 1 to \(Retention.maxDays) days.")
+                }
+                .listRowBackground(Theme.card)
+
+                Section {
+                    Button("Clear History", role: .destructive) { confirmingClear = true }
+                        .confirmationDialog("Clear history?", isPresented: $confirmingClear, titleVisibility: .visible) {
+                            Button("Clear History", role: .destructive) { onClear(); dismiss() }
+                        } message: {
+                            Text("All clips are deleted from this device. You can't undo this.")
+                        }
                 }
                 .listRowBackground(Theme.card)
             }

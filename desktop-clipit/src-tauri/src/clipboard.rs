@@ -24,6 +24,15 @@ pub enum ClipCmd {
     SendNow,
 }
 
+/// The same wording as the iPhone app.
+pub fn sent_message(devices: usize) -> String {
+    match devices {
+        0 => "No paired device connected".into(),
+        1 => "Sent to 1 device".into(),
+        n => format!("Sent to {n} devices"),
+    }
+}
+
 /// A number that changes whenever the system clipboard changes, without reading
 /// its contents. `None` where the OS has no such counter (Linux): the watcher
 /// then falls back to reading the text on every tick.
@@ -82,9 +91,12 @@ pub fn spawn(engine: Arc<Engine>, rx: Receiver<ClipCmd>) {
                     Ok(ClipCmd::SendNow) => {
                         // User pressed "Send now": an explicit, user-initiated read.
                         last_token = change_token();
-                        if let Ok(text) = cb.get_text() {
-                            last = text.clone();
-                            engine.broadcast(text, "app");
+                        match cb.get_text() {
+                            Ok(text) if !text.is_empty() => {
+                                last = text.clone();
+                                engine.notice(&sent_message(engine.broadcast(text, "app")));
+                            }
+                            _ => engine.notice("Clipboard is empty"),
                         }
                     }
                     Err(RecvTimeoutError::Timeout) => {}

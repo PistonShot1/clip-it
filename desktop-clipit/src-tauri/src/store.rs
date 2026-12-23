@@ -43,6 +43,9 @@ struct StoreFile {
     /// Clips older than this many days are deleted.
     #[serde(default = "default_retention_days")]
     retention_days: u32,
+    /// Send each new copy to paired devices without being asked.
+    #[serde(default = "default_auto_send")]
+    auto_send: bool,
 }
 
 pub const DEFAULT_RETENTION_DAYS: u32 = 1;
@@ -50,6 +53,10 @@ pub const MAX_RETENTION_DAYS: u32 = 3650;
 
 fn default_retention_days() -> u32 {
     DEFAULT_RETENTION_DAYS
+}
+
+fn default_auto_send() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -123,6 +130,7 @@ impl Store {
             name: default_device_name(),
             secret,
             retention_days: DEFAULT_RETENTION_DAYS,
+            auto_send: default_auto_send(),
             ..Default::default()
         };
         let store = Self { path, data };
@@ -205,6 +213,15 @@ impl Store {
         self.data.retention_days = days.clamp(1, MAX_RETENTION_DAYS);
         self.save();
     }
+
+    pub fn auto_send(&self) -> bool {
+        self.data.auto_send
+    }
+
+    pub fn set_auto_send(&mut self, enabled: bool) {
+        self.data.auto_send = enabled;
+        self.save();
+    }
 }
 
 fn default_device_name() -> String {
@@ -255,5 +272,27 @@ fn keyring_set(id: &str, identity: &Identity) -> bool {
             false
         }
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_send_is_on_for_files_from_older_versions() {
+        let data: StoreFile = serde_json::from_str(r#"{"id":"a","name":"Mac"}"#).unwrap();
+        assert!(data.auto_send);
+    }
+
+    #[test]
+    fn auto_send_off_survives_a_restart() {
+        let path = std::env::temp_dir().join(format!("clipit-store-{}.json", uuid::Uuid::new_v4()));
+        let mut store = Store { path: path.clone(), data: StoreFile::default() };
+        store.set_auto_send(true);
+        store.set_auto_send(false);
+        let saved: StoreFile = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(!saved.auto_send);
+        let _ = fs::remove_file(&path);
     }
 }

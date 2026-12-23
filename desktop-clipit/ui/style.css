@@ -3,8 +3,8 @@
   color-scheme: dark;
   --bg: #050708; --card: #131c1f; --card-2: #0c1214; --text: #e3ecee; --muted: #8fa3a8;
   --border: #1e2a2d; --accent: #2ee6f0; --accent-text: #00191b; --accent-soft: rgba(46, 230, 240, 0.15);
-  --ok: #4ade80; --warn: #f0b455; --danger: #ff6b6b;
-  --term-bg: #0d1117; --term-border: #30363d; --term-dim: #6e7681; --term-text: #c9d1d9;
+  --ok: #4ade80; --warn: #f0b455; --danger: #ff6b6b; --badge: #c93434;
+  --term-bg: #0d1117; --term-border: #30363d; --term-dim: #8b949e; --term-text: #c9d1d9;
   --term-green: #3fb950; --term-red: #f85149; --term-yellow: #d29922; --term-cyan: #79c0ff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
@@ -73,7 +73,7 @@ button.danger-fill { background: var(--danger); color: #1a0505; border: none; fo
 .bottom-nav .glyph { position: relative; font-size: 18px; width: 56px; height: 28px; line-height: 28px; text-align: center; border-radius: 99px; }
 .bottom-nav button.active { color: var(--text); }
 .bottom-nav button.active .glyph { background: var(--accent-soft); color: var(--accent); }
-.badge { position: absolute; top: -4px; right: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--danger); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.badge { position: absolute; top: -4px; right: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--badge); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .badge[hidden] { display: none; }
 
 dialog { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 18px; max-width: 320px; }
@@ -120,3 +120,9 @@ footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--border
 .retention-row button.primary.small { margin-left: auto; }
 #retention-note { margin-top: 8px; }
 #history-more[hidden] { display: none; }
+#clear-history { margin-top: 8px; padding: 4px 0; }
+
+/* Short result of an action, e.g. "Sent to 1 device". */
+#toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: 90%; padding: 8px 14px; border-radius: 99px; background: var(--border); color: var(--text); font-size: 13px; opacity: 0; transition: opacity .15s; pointer-events: none; z-index: 20; }
+#toast.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }

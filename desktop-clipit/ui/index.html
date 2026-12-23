@@ -57,6 +57,7 @@
               <button id="retention-save" class="primary small">Save</button>
             </div>
             <div id="retention-note" class="muted"></div>
+            <button id="clear-history" class="ghost-danger">Clear history…</button>
           </div>
         </div>
       </div>
@@ -114,6 +115,19 @@
     </form>
   </dialog>
 
+
+  <dialog id="clear-dialog" aria-labelledby="clear-title">
+    <form method="dialog">
+      <h3 id="clear-title">Clear history?</h3>
+      <p class="muted">All clips are deleted from this computer. You can't undo this.</p>
+      <div class="actions">
+        <button value="cancel">Cancel</button>
+        <button value="clear" class="danger-fill">Clear</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="main.js"></script>
 </body>

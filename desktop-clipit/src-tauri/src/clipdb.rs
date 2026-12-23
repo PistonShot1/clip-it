@@ -17,7 +17,9 @@ impl ClipDb {
         let conn = Connection::open(dir.join("clips.sqlite"))
             .and_then(|c| {
                 c.execute_batch(
-                    "CREATE TABLE IF NOT EXISTS clips (
+                    // Overwrite deleted clips on disk: they can be passwords.
+                    "PRAGMA secure_delete = ON;
+                    CREATE TABLE IF NOT EXISTS clips (
                         id TEXT PRIMARY KEY,
                         direction TEXT NOT NULL,
                         text TEXT NOT NULL,
@@ -53,6 +55,16 @@ impl ClipDb {
         let _ = c.execute("DELETE FROM clips WHERE ts < ?1", [cutoff_ms]);
     }
 
+    pub fn delete(&self, id: &str) {
+        let Some(c) = &self.conn else { return };
+        let _ = c.execute("DELETE FROM clips WHERE id = ?1", [id]);
+    }
+
+    pub fn delete_all(&self) {
+        let Some(c) = &self.conn else { return };
+        let _ = c.execute("DELETE FROM clips", []);
+    }
+
     pub fn insert(&self, h: &HistoryItem) {
         let Some(c) = &self.conn else { return };
         let _ = c.execute(
@@ -80,6 +92,22 @@ mod tests {
         db.delete_older_than(2_000);
         let ids: Vec<String> = db.all().into_iter().map(|h| h.id).collect();
         assert_eq!(ids, vec!["new".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_removes_one_clip_and_delete_all_the_rest() {
+        let dir = std::env::temp_dir().join(format!("clipit-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = ClipDb::open(&dir);
+        for (id, ts) in [("a", 1), ("b", 2), ("c", 3)] {
+            db.insert(&HistoryItem::new(id.into(), "in", "t".into(), "d".into(), ts));
+        }
+        db.delete("b");
+        let ids: Vec<String> = db.all().into_iter().map(|h| h.id).collect();
+        assert_eq!(ids, vec!["c".to_string(), "a".to_string()]);
+        db.delete_all();
+        assert!(db.all().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

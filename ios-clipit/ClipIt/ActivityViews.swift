@@ -37,8 +37,13 @@ struct ClipRow: View {
                     ClipboardSender.shared.copyLocally(item.text)
                 } label: {
                     Image(systemName: "doc.on.doc").font(.footnote)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                // A 44 pt target without making the row taller.
+                .padding(.vertical, -14)
+                .padding(.trailing, -14)
                 .accessibilityLabel("Copy")
             }
             .font(.caption)
@@ -51,6 +56,9 @@ struct ClipRow: View {
             }
         }
         .padding(.vertical, 2)
+        .swipeActions {
+            Button("Delete", role: .destructive) { SyncEngine.shared.deleteClip(item.id) }
+        }
     }
 }
 
@@ -58,6 +66,8 @@ struct ClipRow: View {
 struct SelectableText: UIViewRepresentable {
     let text: String
     var maxLines = 0
+    /// Re-measures the text when the person changes the system text size.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
@@ -67,7 +77,9 @@ struct SelectableText: UIViewRepresentable {
         v.backgroundColor = .clear
         v.textContainerInset = .zero
         v.textContainer.lineFragmentPadding = 0
-        v.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        v.font = UIFontMetrics(forTextStyle: .footnote)
+            .scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+        v.adjustsFontForContentSizeCategory = true
         v.textColor = .label
         v.dataDetectorTypes = [.link]
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -342,7 +354,7 @@ private struct TerminalLog: View {
 
     private static let bg = Color(red: 0x0D / 255, green: 0x11 / 255, blue: 0x17 / 255)
     private static let border = Color(red: 0x30 / 255, green: 0x36 / 255, blue: 0x3D / 255)
-    private static let dim = Color(red: 0x6E / 255, green: 0x76 / 255, blue: 0x81 / 255)
+    private static let dim = Color(red: 0x8B / 255, green: 0x94 / 255, blue: 0x9E / 255)
     private static let text = Color(red: 0xC9 / 255, green: 0xD1 / 255, blue: 0xD9 / 255)
     private static let green = Color(red: 0x3F / 255, green: 0xB9 / 255, blue: 0x50 / 255)
     private static let red = Color(red: 0xF8 / 255, green: 0x51 / 255, blue: 0x49 / 255)

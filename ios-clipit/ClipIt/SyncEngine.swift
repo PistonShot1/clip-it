@@ -139,6 +139,16 @@ final class SyncEngine: ObservableObject {
         }
     }
 
+    func deleteClip(_ id: UUID) {
+        clipDB.delete(id: id)
+        history.removeAll { $0.id == id }
+    }
+
+    func clearHistory() {
+        clipDB.deleteAll()
+        history.removeAll()
+    }
+
     // MARK: - Lifecycle
 
     func start() {

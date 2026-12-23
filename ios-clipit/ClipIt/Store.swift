@@ -174,6 +174,7 @@ final class ClipDB {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let path = dir.appendingPathComponent("clips.sqlite").path
         guard sqlite3_open(path, &db) == SQLITE_OK else { db = nil; return }
+        exec("PRAGMA secure_delete = ON") // overwrite deleted clips on disk: they can be passwords
         exec("""
             CREATE TABLE IF NOT EXISTS clips (
                 id TEXT PRIMARY KEY,
@@ -217,6 +218,18 @@ final class ClipDB {
         sqlite3_step(stmt)
         // Keep the newest maxClips.
         exec("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY ts DESC LIMIT \(Self.maxClips))")
+    }
+
+    func delete(id: UUID) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM clips WHERE id = ?", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, id.uuidString, -1, Self.transient)
+        sqlite3_step(stmt)
+    }
+
+    func deleteAll() {
+        exec("DELETE FROM clips")
     }
 
     /// Deletes clips copied before `cutoff`.
