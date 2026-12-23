@@ -13,16 +13,46 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Rect, WebviewWindow, WindowEvent};
 
 const TRAY_ID: &str = "main";
+/// Name macOS saves the icon's position under. This is the name it gives an unnamed first icon,
+/// as in earlier versions, so a position the user already chose is kept. Don't change it.
+const ICON_AUTOSAVE_NAME: &str = "Item-0";
 /// Gap between the icon (or screen edge) and the panel, in logical pixels.
 const GAP: f64 = 6.0;
 
-/// When the panel last hid because it lost focus. Clicking the icon while the panel is open
-/// first blurs it (which hides it), then delivers the click; without this the click would
-/// immediately show it again.
-struct LastBlurHide(Mutex<Option<Instant>>);
+/// A press this soon after the panel hid on losing focus is what took the focus away.
+const BLUR_GRACE: Duration = Duration::from_millis(200);
+
+/// Makes every click on the icon flip the panel exactly once. Pressing the icon while the panel
+/// is open can also blur it, which hides it just before or after the press arrives, so what the
+/// click does is decided by whether the panel was open when it was pressed, however long the
+/// button is then held.
+#[derive(Default)]
+struct IconClick {
+    open_at_press: Option<bool>,
+    blur_hid_at: Option<Instant>,
+}
+
+impl IconClick {
+    fn blur_hid(&mut self, now: Instant) {
+        self.blur_hid_at = Some(now);
+    }
+
+    fn press(&mut self, visible: bool, now: Instant) {
+        let just_hid = self.blur_hid_at.take().is_some_and(|t| now.duration_since(t) < BLUR_GRACE);
+        self.open_at_press = Some(visible || just_hid);
+    }
+
+    /// Returns whether the click opens the panel (otherwise it closes it).
+    fn release(&mut self, visible: bool) -> bool {
+        self.blur_hid_at = None;
+        !self.open_at_press.take().unwrap_or(visible)
+    }
+}
+
+struct IconClickState(Mutex<IconClick>);
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    app.manage(LastBlurHide(Mutex::new(None)));
+    app.manage(IconClickState(Mutex::default()));
 
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
@@ -40,8 +70,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 if w.is_devtools_open() {
                     return;
                 }
-                let _ = w.hide();
-                *handle.state::<LastBlurHide>().0.lock().unwrap() = Some(Instant::now());
+                // Skip a late event: already hidden, or shown and focused again since.
+                if w.is_visible().unwrap_or(false) && !w.is_focused().unwrap_or(false) {
+                    let _ = w.hide();
+                    handle.state::<IconClickState>().0.lock().unwrap().blur_hid(Instant::now());
+                }
             }
         }
         WindowEvent::CloseRequested { api, .. } => {
@@ -62,7 +95,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", format!("Quit {name}"), true, Some("CmdOrCtrl+Q"))?;
     let menu = Menu::with_items(app, &[&open, &settings, &PredefinedMenuItem::separator(app)?, &quit])?;
 
-    let builder = TrayIconBuilder::with_id(TRAY_ID);
+    #[cfg(target_os = "macos")]
+    seed_icon_position();
+    let builder = TrayIconBuilder::with_id(TRAY_ID).autosave_name(ICON_AUTOSAVE_NAME);
     // macOS: monochrome template image that follows the menu bar's light/dark appearance.
     #[cfg(target_os = "macos")]
     let builder = builder.icon_templated(Image::from_bytes(include_bytes!("../icons/tray-template.png"))?);
@@ -83,17 +118,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             "quit" => app.exit(0),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                rect,
-                ..
-            } = event
-            {
-                toggle(tray.app_handle(), rect);
-            }
-        })
+        .on_tray_icon_event(|tray, event| on_icon_event(tray.app_handle(), event))
         .build(app)?;
 
     // On launch there's no Dock icon or taskbar button, so show where the app lives. The icon
@@ -115,20 +140,53 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
 
-fn toggle(app: &AppHandle, icon: Rect) {
+fn on_icon_event(app: &AppHandle, event: TrayIconEvent) {
     let Some(w) = main_window(app) else { return };
-    if w.is_visible().unwrap_or(false) {
-        let _ = w.hide();
-        return;
+    let visible = w.is_visible().unwrap_or(false);
+    let state = app.state::<IconClickState>();
+    match event {
+        // Windows reports the second press of a quick pair as a double click.
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Down, .. }
+        | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+            state.0.lock().unwrap().press(visible, Instant::now());
+        }
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
+            let open = state.0.lock().unwrap().release(visible);
+            if open {
+                show(app, Some(rect));
+            } else {
+                hide(app);
+            }
+        }
+        _ => {}
     }
-    let just_hid = app
-        .state::<LastBlurHide>()
-        .0
-        .lock()
-        .unwrap()
-        .is_some_and(|t| t.elapsed() < Duration::from_millis(300));
-    if !just_hid {
-        show(app, Some(icon));
+}
+
+/// Gives the menu bar icon a saved position before it's first created. macOS puts an icon without
+/// one at the far left of the menu bar extras, which on a full menu bar is behind the notch,
+/// where it can't be seen. The first launch starts it near the system's own icons; after that
+/// macOS keeps the position, including wherever the user Command-drags it.
+///
+/// Apple doesn't document the name of this default. It's only written to this app's own
+/// preferences; if a macOS version ignores it, the icon starts at the left as before.
+#[cfg(target_os = "macos")]
+fn seed_icon_position() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+
+    /// Roughly points from the right edge of the screen: macOS orders the icons by it.
+    const FIRST_POSITION: f64 = 300.0;
+
+    let Ok(key) = std::ffi::CString::new(format!("NSStatusItem Preferred Position {ICON_AUTOSAVE_NAME}")) else {
+        return;
+    };
+    unsafe {
+        let key: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: key.as_ptr()];
+        let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
+        let saved: *mut AnyObject = msg_send![defaults, objectForKey: key];
+        if saved.is_null() {
+            let _: () = msg_send![defaults, setDouble: FIRST_POSITION, forKey: key];
+        }
     }
 }
 
@@ -233,5 +291,63 @@ fn round_corners(w: &WebviewWindow) {
             let _: () = msg_send![layer, setMasksToBounds: true];
         }
         let _: () = msg_send![win, invalidateShadow];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: Duration = Duration::from_millis(1);
+
+    /// When the press blurs the panel, relative to the press reaching us.
+    #[derive(Clone, Copy)]
+    enum Blur {
+        Never,
+        Before,
+        WhileHeld,
+    }
+
+    fn click(c: &mut IconClick, visible: &mut bool, now: &mut Instant, hold: Duration, blur: Blur) {
+        let blur_if = |c: &mut IconClick, visible: &mut bool, now: Instant, when: bool| {
+            if when && *visible {
+                *visible = false;
+                c.blur_hid(now);
+            }
+        };
+        blur_if(c, visible, *now, matches!(blur, Blur::Before));
+        *now += 5 * MS;
+        c.press(*visible, *now);
+        blur_if(c, visible, *now, matches!(blur, Blur::WhileHeld));
+        *now += hold;
+        *visible = c.release(*visible);
+    }
+
+    #[test]
+    fn every_click_flips_the_panel_once() {
+        for blur in [Blur::Never, Blur::Before, Blur::WhileHeld] {
+            for (hold, gap) in [(10, 20), (80, 250), (1500, 800)] {
+                let (mut c, mut visible, mut now) = (IconClick::default(), false, Instant::now());
+                for i in 0..20 {
+                    click(&mut c, &mut visible, &mut now, hold * MS, blur);
+                    assert_eq!(visible, i % 2 == 0, "click {i}, hold {hold} ms");
+                    now += gap * MS;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn click_after_hiding_by_clicking_elsewhere_opens() {
+        let (mut c, now) = (IconClick::default(), Instant::now());
+        c.blur_hid(now);
+        c.press(false, now + 400 * MS);
+        assert!(c.release(false));
+    }
+
+    #[test]
+    fn release_without_a_press_flips_what_is_shown() {
+        assert!(IconClick::default().release(false));
+        assert!(!IconClick::default().release(true));
     }
 }
