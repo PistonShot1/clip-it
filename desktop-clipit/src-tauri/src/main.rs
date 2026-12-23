@@ -134,6 +134,14 @@ fn main() {
             show_panel,
             hide_panel
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Clip It");
+        .build(tauri::generate_context!())
+        .expect("error while building Clip It")
+        .run(|_app, _event| {
+            // Opening the app again while it runs (Finder, Launchpad, TestFlight) only activates
+            // it. Show the panel: the menu bar icon may be hidden behind the notch.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                panel::show(_app, None);
+            }
+        });
 }
