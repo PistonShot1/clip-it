@@ -33,17 +33,23 @@ export default function SupportPage() {
 
       <H2 id="pairing">Pairing</H2>
       <UL>
-        <li>Both screens show a 6-digit code. Only tap <strong>Accept</strong> if the two codes are the same. If they differ, tap <strong>Reject</strong> and try again.</li>
-        <li>Pairing is remembered. To unpair, open <em>Paired devices</em> and choose <strong>Forget</strong> on both devices; they&rsquo;ll ask for a new code next time.</li>
+        <li>Both screens show a 6-digit code. Only tap <strong>Pair</strong> (<strong>Codes match</strong> on Android) if the two codes are the same. If they differ, tap <strong>Cancel</strong> (<strong>Reject</strong> on Android) and try again.</li>
+        <li>Pairing is remembered. To unpair, open <em>Devices</em>, pick the device and choose <strong>Forget</strong> on both devices; they&rsquo;ll ask for a new code next time.</li>
       </UL>
 
       <H2 id="sending">Clips aren&rsquo;t arriving</H2>
       <UL>
-        <li><strong>From a Mac or PC:</strong> check <em>Auto-send</em> is on, or press <em>Send clipboard now</em>.</li>
-        <li><strong>From Android:</strong> sending needs one tap, from the Quick Settings tile, the {siteName} notification, the Share menu or the in-app button. Android doesn&rsquo;t let apps read the clipboard in the background.</li>
-        <li><strong>From iPhone:</strong> open {siteName} and tap <strong>Paste</strong>.</li>
-        <li><strong>To iPhone:</strong> clips arrive while {siteName} is open on screen.</li>
+        <li><strong>From a Mac or PC:</strong> check <em>Auto-send</em> is on, or press <em>Send Clipboard</em>.</li>
+        <li><strong>From Android:</strong> sending needs one tap, from the Quick Settings tile, the {siteName} notification, the Share menu or the in-app button. Android doesn&rsquo;t let apps read the clipboard in the background. The optional Clipward keyboard (beta) sends each copy automatically.</li>
+        <li><strong>From iPhone:</strong> open {siteName}. It sends what you copied when <em>Send When Clipward Opens</em> is on, or tap <strong>Paste</strong>. If iOS asks, allow pasting.</li>
+        <li><strong>To iPhone:</strong> clips arrive while {siteName} is open, and for about 30 seconds after you leave it.</li>
         <li>{siteName} syncs text only for now; images and files are skipped.</li>
+      </UL>
+
+      <H2 id="history">Clip history</H2>
+      <UL>
+        <li>Clips are saved on each device and deleted after 1 day. To keep them longer, change <em>Keep clips for</em> (<em>Delete clips after</em> on Android) in Settings.</li>
+        <li>To delete everything, choose <em>Clear History</em> (<em>Clear clip history</em> on Android) in Settings. Do this on each device.</li>
       </UL>
 
       <H2 id="install">Installing</H2>

@@ -39,7 +39,7 @@ const features: { title: string; body: string; icon: React.ReactNode }[] = [
   },
   {
     title: "Pair with a 6-digit code",
-    body: "Both screens show the same code. Check it matches, tap Accept, and the two devices trust each other from then on.",
+    body: "Both screens show the same code. Check it matches, confirm on both, and the two devices trust each other from then on.",
     icon: (
       <svg viewBox="0 0 24 24" className={icon} {...stroke}>
         <rect x="3" y="6" width="18" height="12" rx="2" />
@@ -70,7 +70,7 @@ const features: { title: string; body: string; icon: React.ReactNode }[] = [
   },
   {
     title: "One tap on your phone",
-    body: "Android sends from a Quick Settings tile, the notification or the Share menu, and receives in the background. On iPhone, tap Paste.",
+    body: "Android sends from a Quick Settings tile, the notification or the Share menu, and receives in the background. On iPhone, opening Clipward sends what you copied.",
     icon: (
       <svg viewBox="0 0 24 24" className={icon} {...stroke}>
         <rect x="6" y="2" width="12" height="20" rx="2.5" />
@@ -89,8 +89,8 @@ const features: { title: string; body: string; icon: React.ReactNode }[] = [
     ),
   },
   {
-    title: "Nothing kept on disk",
-    body: "The Activity list shows your last few clips so you can see what went where. It lives in memory and clears when you quit.",
+    title: "History you control",
+    body: "Recent clips are saved only on your own devices, so you can search them and copy them again. They're deleted after 1 day unless you choose longer, and you can clear them any time.",
     icon: (
       <svg viewBox="0 0 24 24" className={icon} {...stroke}>
         <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" />
@@ -101,14 +101,14 @@ const features: { title: string; body: string; icon: React.ReactNode }[] = [
 
 const steps = [
   { n: "1", title: "Install on two devices", body: "Put Clipward on any two of your Mac, PC, iPhone or Android phone, on the same Wi-Fi." },
-  { n: "2", title: "Match the code", body: "They find each other within seconds. Check both show the same 6 digits and tap Accept on each." },
+  { n: "2", title: "Match the code", body: "They find each other within seconds. Check both show the same 6 digits, then tap Pair (Codes match on Android) on each." },
   { n: "3", title: "Copy here, paste there", body: "Copy on one device and it's ready to paste on the other. Pairing is remembered next time." },
 ];
 
 const syncRows = [
   { platform: "macOS & Windows", receive: "Automatic", send: "Automatic when you copy, or the Send button" },
-  { platform: "Android", receive: "Automatic, even in the background", send: "One tap: Quick Settings tile, notification, Share, or in the app" },
-  { platform: "iPhone & iPad", receive: "Automatic while Clipward is open", send: "Tap Paste in the app" },
+  { platform: "Android", receive: "Automatic, even in the background", send: "One tap: Quick Settings tile, notification, Share, or in the app. Automatic with the optional beta keyboard" },
+  { platform: "iPhone & iPad", receive: "Automatic while Clipward is open, and for about 30 seconds after", send: "Automatic when you open Clipward, or tap Paste" },
 ];
 
 const faq: FaqItem[] = [
@@ -126,9 +126,10 @@ const faq: FaqItem[] = [
     q: "Why do I have to tap on my phone to send?",
     a: (
       <>
-        Android and iOS don&rsquo;t let apps read the clipboard in the background, for good privacy reasons. So on a
-        phone, sending takes one tap. Receiving on Android happens on its own; on iPhone, clips arrive while
-        Clipward is open.
+        Android and iOS don&rsquo;t let apps read the clipboard in the background, for good privacy reasons. So on
+        Android, sending takes one tap, unless you use the optional Clipward keyboard (beta). On iPhone, Clipward
+        sends what you copied when you open it. Receiving on Android happens on its own; on iPhone, clips arrive
+        while Clipward is open and for about 30 seconds after you leave it.
       </>
     ),
   },
@@ -137,7 +138,7 @@ const faq: FaqItem[] = [
     a: (
       <>
         No. There is no Clipward server and no account. Clips go straight from one of your devices to another,
-        encrypted, and the app doesn&rsquo;t save them to disk. Read the <Link href="/privacy" className="font-medium text-brand hover:underline dark:text-brand-400">Privacy Policy</Link> for the details.
+        encrypted. Your clip history is saved only on your own devices, and you choose how long to keep it. Read the <Link href="/privacy" className="font-medium text-brand hover:underline dark:text-brand-400">Privacy Policy</Link> for the details.
       </>
     ),
   },
@@ -167,20 +168,20 @@ const faq: FaqItem[] = [
   },
 ];
 
-const frameLabel: Record<Platform, string> = { macos: "macOS", windows: "Windows", ios: "iPhone", android: "Android" };
+const frameLabel: Record<Platform, string> = { macos: "macOS", windows: "Windows", ios: "iPhone", ipad: "iPad", android: "Android" };
 
 function DeviceShot({ platform, className = "" }: { platform: Platform; className?: string }) {
   const shot = firstShot(platform);
   const alt = `${siteName} on ${frameLabel[platform]}`;
   if (platform === "macos" || platform === "windows") {
     return (
-      <WindowFrame os={platform} className={className}>
+      <WindowFrame os={platform} captured={!!shot} className={className}>
         {shot ? <ShotImage shot={shot} alt={alt} /> : <DesktopAppMock />}
       </WindowFrame>
     );
   }
   return (
-    <PhoneFrame os={platform} className={className}>
+    <PhoneFrame os={platform} captured={!!shot} className={className}>
       {shot ? <ShotImage shot={shot} alt={alt} /> : <PhoneAppMock os={platform} />}
     </PhoneFrame>
   );
@@ -245,6 +246,30 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* video: made from the same captures as the screenshots (see README.md) */}
+      <Section id="video">
+        <div className={sectionLeadClass}>
+          <Eyebrow>See it work</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">One clip, every device.</h2>
+          <p className="mt-4 text-mute dark:text-mute-dark">
+            Copy a line on a Mac and watch it land on an iPhone, an iPad and an Android phone. Then one tap sends the
+            next one back.
+          </p>
+        </div>
+        <video
+          className="mt-10 aspect-video w-full rounded-2xl border border-line bg-[#0F1315] shadow-2xl shadow-brand-900/20 dark:border-line-dark dark:shadow-black/40"
+          controls
+          playsInline
+          preload="none"
+          poster="/video/clipward-devices.jpg"
+          width={1920}
+          height={1080}
+          aria-label={`${siteName} syncing clips between a Mac, an iPhone, an iPad and an Android phone (25 seconds, music only)`}
+        >
+          <source src="/video/clipward-devices.mp4" type="video/mp4" />
+        </video>
+      </Section>
+
       {/* features */}
       <Section id="features">
         <div className={sectionLeadClass}>
@@ -296,7 +321,7 @@ export default function HomePage() {
                 <div key={d} className="rounded-xl border border-line bg-paper p-4 text-center dark:border-line-dark dark:bg-paper-dark">
                   <p className="text-xs text-mute dark:text-mute-dark">{d}</p>
                   <p className="mt-2 font-mono text-2xl tracking-[0.25em] sm:text-3xl">482913</p>
-                  <span className="mt-3 inline-block rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white dark:bg-brand-400 dark:text-brand-900">Accept</span>
+                  <span className="mt-3 inline-block rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white dark:bg-brand-400 dark:text-brand-900">Pair</span>
                 </div>
               ))}
             </div>
@@ -347,12 +372,12 @@ export default function HomePage() {
                 <p className="text-sm font-semibold text-mute dark:text-mute-dark">{frameLabel[platform]}</p>
                 <div className="mt-4 flex items-start gap-6 overflow-x-auto pb-4">
                   {shots.map((s) =>
-                    platform === "ios" || platform === "android" ? (
-                      <PhoneFrame key={s.light} os={platform} className="w-[240px] shrink-0">
+                    platform === "ios" || platform === "ipad" || platform === "android" ? (
+                      <PhoneFrame key={s.light} os={platform} captured className={`shrink-0 ${platform === "ipad" ? "w-[380px]" : "w-[240px]"}`}>
                         <ShotImage shot={s} alt={`${siteName} on ${frameLabel[platform]}: ${s.name}`} />
                       </PhoneFrame>
                     ) : (
-                      <WindowFrame key={s.light} os={platform} className="w-[380px] shrink-0">
+                      <WindowFrame key={s.light} os={platform} captured className="w-[340px] shrink-0">
                         <ShotImage shot={s} alt={`${siteName} on ${frameLabel[platform]}: ${s.name}`} />
                       </WindowFrame>
                     ),

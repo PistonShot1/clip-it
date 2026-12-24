@@ -41,7 +41,7 @@ export function DesktopAppMock() {
         </span>
       </div>
       <div className="mt-3 rounded-lg bg-brand py-2 text-center text-[12px] font-semibold text-white dark:bg-brand-400 dark:text-brand-900">
-        Send clipboard now
+        Send Clipboard
       </div>
 
       <Label>Connections</Label>
@@ -64,13 +64,13 @@ export function DesktopAppMock() {
           <p className="mt-1 text-[10px] text-mute dark:text-mute-dark">Make sure the same code shows on the other device:</p>
           <p className="my-1.5 text-center font-mono text-[20px] tracking-[0.3em]">482913</p>
           <div className="flex justify-end gap-2">
-            <span className="rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-[#c0392b] dark:border-line-dark dark:bg-card-dark">Reject</span>
-            <span className="rounded-lg bg-brand px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-brand-400 dark:text-brand-900">Accept</span>
+            <span className="rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-[#c0392b] dark:border-line-dark dark:bg-card-dark">Cancel</span>
+            <span className="rounded-lg bg-brand px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-brand-400 dark:text-brand-900">Pair</span>
           </div>
         </Card>
       </div>
 
-      <Label>Activity</Label>
+      <Label>Clips</Label>
       <div className="space-y-2">
         <Card>
           <p className="text-[10px] text-mute dark:text-mute-dark">↓ from iPhone 17 · 9:41</p>
@@ -86,18 +86,18 @@ export function DesktopAppMock() {
 }
 
 /** The iOS screen: a list with the Paste button on top, as in ContentView.swift. */
-export function PhoneAppMock({ os }: { os: "ios" | "android" }) {
+export function PhoneAppMock({ os }: { os: "ios" | "ipad" | "android" }) {
   return (
     <div aria-hidden className="select-none px-3.5 pb-6 pt-10 text-[11px] text-ink dark:text-ink-dark">
       <p className="text-[22px] font-bold leading-tight">Clipward</p>
       <p className="mt-1 text-[10px] leading-snug text-mute dark:text-mute-dark">
-        {os === "ios"
+        {os !== "android"
           ? "Tap Paste to send your clipboard."
           : "Use the Quick Settings tile to send from anywhere."}
       </p>
       <div className="mt-3 flex items-center justify-center gap-1.5 rounded-lg bg-brand py-2 text-[12px] font-semibold text-white dark:bg-brand-400 dark:text-brand-900">
         <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4h6v3H9z" /></svg>
-        {os === "ios" ? "Paste" : "Send clipboard"}
+        {os !== "android" ? "Paste" : "Send clipboard"}
       </div>
       <Label>Connections</Label>
       <Card className="flex items-center justify-between gap-2">

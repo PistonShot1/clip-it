@@ -50,7 +50,7 @@ export const minMacos = "macOS 11";
 export const minWindows = "Windows 10";
 
 /** The last time the legal pages changed. */
-export const legalUpdatedISO = "2026-12-10";
+export const legalUpdatedISO = "2026-12-24";
 
 export function formatDate(iso: string): string {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {

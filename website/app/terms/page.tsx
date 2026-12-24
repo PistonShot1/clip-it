@@ -30,6 +30,11 @@ export default function TermsPage() {
         no rights in it. You are responsible for what you choose to sync, and for pairing only with devices you
         trust.
       </P>
+      <P>
+        {siteName} saves the clips you send and receive on each of your devices, for as long as you choose in Settings
+        (1 day by default). Anyone who can use an unlocked device may be able to read them. With automatic sending on,
+        whatever you copy is sent, including passwords, so turn it off or clear your history when you need to.
+      </P>
 
       <H2>3. Acceptable use</H2>
       <UL>
@@ -40,8 +45,8 @@ export default function TermsPage() {
 
       <H2>4. App stores and downloads</H2>
       <P>
-        If you get {siteName} from the Apple App Store, the Mac App Store or another store, that store&rsquo;s terms also
-        apply to your download. Apple is not responsible for the app or for support. Builds downloaded from our
+        If you get {siteName} from the Apple App Store, the Mac App Store, Google Play or another store, that store&rsquo;s terms also
+        apply to your download. Apple and Google are not responsible for the app or for support. Builds downloaded from our
         releases page are provided as-is under these Terms.
       </P>
 
@@ -49,13 +54,14 @@ export default function TermsPage() {
       <P>
         We may update, change or stop parts of the Service. Syncing depends on your devices, operating systems and
         network, which we don&rsquo;t control; operating-system updates may change what {siteName} can do.
+        Features marked beta, such as the Clipward keyboard for Android, are unfinished and may change or be removed.
       </P>
 
       <H2>6. Disclaimers</H2>
       <P>
         The Service is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo;, without warranties of any kind,
         to the extent the law allows. We don&rsquo;t promise that every clip will arrive, or arrive on time. Don&rsquo;t
-        rely on {siteName} as the only copy of anything important.
+        rely on {siteName} as the only copy of anything important: saved clips are deleted automatically.
       </P>
 
       <H2>7. Limitation of liability</H2>

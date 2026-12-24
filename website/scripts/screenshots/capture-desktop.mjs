@@ -15,11 +15,12 @@
  * so the system fonts are the real ones (the "Screenshots" GitHub workflow
  * does both). After a redesign: point --ui at the new frontend if it moved,
  * and update the fixtures if the state shape changed. Fixture "ts" values may
- * be "@-<seconds>", meaning that many seconds before now.
+ * be "@-<seconds>", meaning that many seconds before now. "view" is the tab
+ * to show (clips, devices or settings).
  *
  *   node scripts/screenshots/capture-desktop.mjs                 # os from this machine
  *   node scripts/screenshots/capture-desktop.mjs --os windows
- *   node scripts/screenshots/capture-desktop.mjs --ui ../desktop-clipit/dist --width 440 --height 680
+ *   node scripts/screenshots/capture-desktop.mjs --ui ../desktop-clipit/dist --width 400 --height 600
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -48,9 +49,9 @@ if (!existsSync(entry)) {
   console.error(`No index.html in ${uiDir}. Pass --ui <folder with the desktop frontend>.`);
   process.exit(1);
 }
-const width = Number(args.width ?? 440); // tauri.conf.json → app.windows[0]
-const height = Number(args.height ?? 680);
-const scale = Number(args.scale ?? 2);
+const width = Number(args.width ?? 400); // tauri.conf.json → app.windows[0]
+const height = Number(args.height ?? 600);
+const scale = Number(args.scale ?? 3);
 const fixturesDir = path.resolve(args.fixtures ?? path.join(here, "fixtures", "desktop"));
 const outDir = path.join(site, "public", "screenshots", os);
 mkdirSync(outDir, { recursive: true });
@@ -58,7 +59,7 @@ mkdirSync(outDir, { recursive: true });
 function loadFixture(file) {
   const now = Date.now();
   const state = JSON.parse(readFileSync(file, "utf8"));
-  for (const h of state.history ?? []) {
+  for (const h of [...(state.history ?? []), ...(state.events ?? [])]) {
     if (typeof h.ts === "string" && h.ts.startsWith("@")) h.ts = now + Number(h.ts.slice(1)) * 1000;
   }
   if (state.me) state.me.platform = os;
@@ -72,6 +73,7 @@ function tauriStub(state) {
     core: {
       invoke: async (cmd) => {
         if (cmd === "get_state") return state;
+        if (cmd === "get_analytics_enabled" || cmd === "get_open_at_login") return true;
         console.log(`[screenshot] ignored invoke ${cmd}`);
         return null;
       },
@@ -79,7 +81,7 @@ function tauriStub(state) {
     event: {
       listen: async (name, cb) => {
         (listeners[name] ??= []).push(cb);
-        setTimeout(() => cb({ payload: state }), 0);
+        if (name === "state") setTimeout(() => cb({ payload: state }), 0);
         return () => {};
       },
       emit: async () => {},
@@ -103,6 +105,10 @@ for (const f of fixtures) {
     await page.addInitScript(tauriStub, state);
     await page.goto(pathToFileURL(entry).href);
     await page.waitForTimeout(400);
+    if (state.view && state.view !== "clips") {
+      await page.click(`[data-view="${state.view}"]`);
+      await page.waitForTimeout(300);
+    }
     const out = path.join(outDir, scheme === "dark" ? `${name}-dark.png` : `${name}.png`);
     await page.screenshot({ path: out });
     console.log(`wrote ${path.relative(site, out)}`);

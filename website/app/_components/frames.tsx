@@ -19,14 +19,24 @@ export function ShotImage({ shot, alt, className = "" }: { shot: Shot; alt: stri
 export function WindowFrame({
   os,
   title = "Clipward",
+  captured = false,
   children,
   className = "",
 }: {
   os: "macos" | "windows";
   title?: string;
+  /** Holds a real capture: on the Mac that is the menu bar panel, which has no title bar. */
+  captured?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
+  if (captured && os === "macos") {
+    return (
+      <div className={`overflow-hidden rounded-[3%/2%] shadow-2xl shadow-brand-900/20 ring-1 ring-black/10 dark:shadow-black/40 dark:ring-white/10 ${className}`}>
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={`overflow-hidden rounded-xl border border-line bg-paper shadow-2xl shadow-brand-900/10 dark:border-line-dark dark:bg-paper-dark dark:shadow-black/40 ${className}`}>
       {os === "macos" ? (
@@ -59,17 +69,27 @@ export function WindowFrame({
 
 export function PhoneFrame({
   os,
+  captured = false,
   children,
   className = "",
 }: {
-  os: "ios" | "android";
+  os: "ios" | "ipad" | "android";
+  /** Holds a real capture, which already shows the camera cutout. */
+  captured?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
+  if (os === "ipad") {
+    return (
+      <div className={`rounded-[1.6rem] bg-[#1F1F1D] p-2.5 shadow-2xl shadow-brand-900/20 ring-1 ring-black/10 dark:bg-[#3A3A37] dark:ring-white/10 ${className}`}>
+        <div className="overflow-hidden rounded-[1.1rem] bg-paper dark:bg-paper-dark">{children}</div>
+      </div>
+    );
+  }
   return (
     <div className={`rounded-[2.4rem] bg-[#1F1F1D] p-2 shadow-2xl shadow-brand-900/20 ring-1 ring-black/10 dark:bg-[#3A3A37] dark:ring-white/10 ${className}`}>
       <div className="relative overflow-hidden rounded-[2rem] bg-paper dark:bg-paper-dark">
-        {os === "ios" ? (
+        {captured ? null : os === "ios" ? (
           <span aria-hidden className="absolute left-1/2 top-2 z-10 h-5 w-20 -translate-x-1/2 rounded-full bg-[#1F1F1D]" />
         ) : (
           <span aria-hidden className="absolute left-1/2 top-2.5 z-10 h-3 w-3 -translate-x-1/2 rounded-full bg-[#1F1F1D]" />

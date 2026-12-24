@@ -6,14 +6,14 @@ import path from "node:path";
  *
  *   public/screenshots/<platform>/<NN>-<name>[-dark].png
  *
- * where <platform> is macos | windows | ios | android. The pages read the
+ * where <platform> is macos | windows | ios | ipad | android. The pages read the
  * folder at build time: a platform with no files falls back to the built-in
  * illustration, so the site never links an image that 404s. Re-run the
  * scripts after a redesign and rebuild; nothing else needs to change.
  */
 
-export type Platform = "macos" | "windows" | "ios" | "android";
-export const platforms: Platform[] = ["macos", "windows", "ios", "android"];
+export type Platform = "macos" | "windows" | "ios" | "ipad" | "android";
+export const platforms: Platform[] = ["macos", "windows", "ios", "ipad", "android"];
 
 export type Shot = { light: string; dark: string | null; name: string };
 

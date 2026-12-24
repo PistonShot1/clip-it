@@ -1,0 +1,140 @@
+{
+  "view": "devices",
+  "me": {
+    "name": "MacBook Pro",
+    "id": "3f9a21c4-7d1e-4b8a-9c55-0e6f2a1b9d70",
+    "port": 47823,
+    "platform": "macos"
+  },
+  "autoSend": true,
+  "paused": [],
+  "retentionDays": 7,
+  "connections": [
+    {
+      "connId": 1,
+      "peerId": "a1c07e55-1b2c-4d3e-8f90-112233445566",
+      "name": "iPhone 17",
+      "platform": "ios",
+      "addr": "192.168.1.24",
+      "status": "ready"
+    },
+    {
+      "connId": 2,
+      "peerId": "c3e29077-3d4e-4f60-ab12-334455667788",
+      "name": "iPad Pro",
+      "platform": "ios",
+      "addr": "192.168.1.25",
+      "status": "ready"
+    },
+    {
+      "connId": 3,
+      "peerId": "b2d18f66-2c3d-4e5f-9a01-223344556677",
+      "name": "Pixel 9",
+      "platform": "android",
+      "addr": "192.168.1.26",
+      "status": "ready"
+    }
+  ],
+  "discovered": [
+    {
+      "id": "a1c07e55-1b2c-4d3e-8f90-112233445566",
+      "name": "iPhone 17",
+      "platform": "ios",
+      "addrs": [
+        "192.168.1.24"
+      ]
+    },
+    {
+      "id": "c3e29077-3d4e-4f60-ab12-334455667788",
+      "name": "iPad Pro",
+      "platform": "ios",
+      "addrs": [
+        "192.168.1.25"
+      ]
+    },
+    {
+      "id": "b2d18f66-2c3d-4e5f-9a01-223344556677",
+      "name": "Pixel 9",
+      "platform": "android",
+      "addrs": [
+        "192.168.1.26"
+      ]
+    }
+  ],
+  "trusted": [
+    {
+      "id": "a1c07e55-1b2c-4d3e-8f90-112233445566",
+      "name": "iPhone 17",
+      "platform": "ios"
+    },
+    {
+      "id": "c3e29077-3d4e-4f60-ab12-334455667788",
+      "name": "iPad Pro",
+      "platform": "ios"
+    },
+    {
+      "id": "b2d18f66-2c3d-4e5f-9a01-223344556677",
+      "name": "Pixel 9",
+      "platform": "android"
+    }
+  ],
+  "history": [
+    {
+      "id": "h1",
+      "direction": "in",
+      "device": "iPhone 17",
+      "text": "Meet at Level 3, room Orchid. Bring the HDMI adapter.",
+      "ts": "@-60"
+    },
+    {
+      "id": "h2",
+      "direction": "out",
+      "device": "iPhone 17, iPad Pro, Pixel 9",
+      "text": "https://clipward.app/support",
+      "ts": "@-240"
+    },
+    {
+      "id": "h3",
+      "direction": "in",
+      "device": "Pixel 9",
+      "text": "INV-2026-0412",
+      "ts": "@-900"
+    },
+    {
+      "id": "h4",
+      "direction": "out",
+      "device": "iPhone 17, iPad Pro, Pixel 9",
+      "text": "git checkout -b landing-page",
+      "ts": "@-1500"
+    },
+    {
+      "id": "h5",
+      "direction": "in",
+      "device": "iPhone 17",
+      "text": "Order #48213 ships Thursday",
+      "ts": "@-2400"
+    }
+  ],
+  "events": [
+    {
+      "ts": "@-60",
+      "device": "iPhone 17",
+      "text": "Clip received"
+    },
+    {
+      "ts": "@-3000",
+      "device": "iPhone 17",
+      "text": "Connected"
+    },
+    {
+      "ts": "@-3004",
+      "device": "iPad Pro",
+      "text": "Connected"
+    },
+    {
+      "ts": "@-3008",
+      "device": "Pixel 9",
+      "text": "Connected"
+    }
+  ]
+}
