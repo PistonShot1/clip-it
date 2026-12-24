@@ -105,6 +105,27 @@ const steps = [
   { n: "3", title: "Copy here, paste there", body: "Copy on one device and it's ready to paste on the other. Pairing is remembered next time." },
 ];
 
+const selfChat = [
+  {
+    title: "Messaging yourself",
+    ours: false,
+    steps: [
+      "Copy the text.",
+      "Open WhatsApp or Telegram and find the chat with yourself.",
+      "Paste it and send.",
+      "Open the same chat on the other device.",
+      "Copy the text again, then paste it where you need it.",
+    ],
+    note: "",
+  },
+  {
+    title: "With Clipward",
+    ours: true,
+    steps: ["Copy the text.", "Paste it on the other device."],
+    note: "Copying on a Mac or PC sends it for you. On Android, add one tap. On iPhone, open Clipward to send or receive.",
+  },
+];
+
 const otherIcons = (
   <span className="flex gap-2">
     <WindowsIcon />
@@ -311,10 +332,42 @@ export default function HomePage() {
           poster="/video/clipward-devices.jpg"
           width={1920}
           height={1080}
-          aria-label={`${siteName} syncing clips between Windows, Android, Mac, iPhone and iPad, in both directions (31 seconds, music only)`}
+          aria-label={`${siteName} syncing clips between Windows, Android, Mac, iPhone and iPad, in both directions (36 seconds, music only)`}
         >
           <source src="/video/clipward-devices.mp4" type="video/mp4" />
         </video>
+      </Section>
+
+      {/* instead of messaging yourself */}
+      <Section id="self-chat">
+        <div className={sectionLeadClass}>
+          <Eyebrow>No more messages to yourself</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Stop messaging yourself on WhatsApp and Telegram.</h2>
+          <p className="mt-4 text-mute dark:text-mute-dark">
+            You know the routine: paste a link into your own chat, open the app on the other device, and copy it all
+            over again. {siteName} skips the chat.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-4 md:grid-cols-2">
+          {selfChat.map((c) => (
+            <div
+              key={c.title}
+              className={`rounded-2xl border bg-card p-6 dark:bg-card-dark ${c.ours ? "border-brand/50 dark:border-brand-400/50" : "border-line dark:border-line-dark"}`}
+            >
+              <h3 className={`text-lg font-semibold ${c.ours ? "text-brand dark:text-brand-400" : ""}`}>{c.title}</h3>
+              <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-mute dark:text-mute-dark">
+                {c.steps.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ol>
+              {c.note && <p className="mt-4 text-sm leading-relaxed text-mute dark:text-mute-dark">{c.note}</p>}
+            </div>
+          ))}
+        </div>
+        <p className="mt-6 max-w-2xl text-xs leading-relaxed text-mute dark:text-mute-dark">
+          Both devices need to be on the same Wi-Fi. WhatsApp and Telegram are trademarks of their owners, and{" "}
+          {siteName} isn&rsquo;t connected with either of them.
+        </p>
       </Section>
 
       {/* Windows and Android to Apple, and back */}
