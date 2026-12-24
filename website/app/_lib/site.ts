@@ -24,7 +24,7 @@ export const publisher = "Quantyr";
  */
 const env = (value: string | undefined, fallback = "") => (value ?? fallback).trim();
 
-/** GitHub releases page: Windows installers today. Must be public, or the link 404s. */
+/** GitHub releases page, linked from the FAQ and support page. Must be public, or the link 404s. */
 export const releasesUrl = env(
   process.env.NEXT_PUBLIC_RELEASES_URL,
   "https://github.com/PistonShot1/clip-it/releases/latest",
@@ -38,8 +38,8 @@ export const playStoreUrl = env(
 export const appStoreUrl = env(process.env.NEXT_PUBLIC_APP_STORE_URL);
 /** Mac App Store, https://apps.apple.com/app/id<numbers>. Empty until the listing is live. */
 export const macAppStoreUrl = env(process.env.NEXT_PUBLIC_MAC_APP_STORE_URL);
-/** Windows installer: a release page or a direct .exe/.msi link. */
-export const windowsDownloadUrl = env(process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL, releasesUrl);
+/** Windows installer: a release page or a direct .exe/.msi link. Empty until it is set. */
+export const windowsDownloadUrl = env(process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL);
 /** Linux: a Snap Store page (or any hosted .deb/.AppImage). Empty until it is published. */
 export const linuxDownloadUrl = env(process.env.NEXT_PUBLIC_LINUX_DOWNLOAD_URL);
 

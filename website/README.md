@@ -42,7 +42,7 @@ and **Redeploy**. Locally, copy `.env.example` to `.env.local`. An empty link sh
 | `NEXT_PUBLIC_PLAY_STORE_URL` | Android | the `co.quantyr.clipit` Play listing |
 | `NEXT_PUBLIC_APP_STORE_URL` | iPhone & iPad | empty (coming soon) |
 | `NEXT_PUBLIC_MAC_APP_STORE_URL` | macOS | empty (coming soon) |
-| `NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL` | Windows | GitHub releases page |
+| `NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL` | Windows | empty (coming soon) |
 | `NEXT_PUBLIC_LINUX_DOWNLOAD_URL` | Linux | empty (coming soon; Snap Store later) |
 | `NEXT_PUBLIC_RELEASES_URL` | FAQ and support links | GitHub releases page |
 
