@@ -320,8 +320,7 @@ export default function HomePage() {
           <Eyebrow>See it work</Eyebrow>
           <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">One clip, every device.</h2>
           <p className="mt-4 text-mute dark:text-mute-dark">
-            Copy on a Mac and paste on Android. Copy on Windows and paste on an iPhone. Then send it back the other
-            way.
+            Copy on Windows and paste on an iPhone. Send it from the iPhone to Android, then from Android to a Mac.
           </p>
         </div>
         <video
@@ -332,7 +331,7 @@ export default function HomePage() {
           poster="/video/clipward-devices.jpg"
           width={1920}
           height={1080}
-          aria-label={`${siteName} syncing clips between Windows, Android, Mac, iPhone and iPad, in both directions (36 seconds, music only)`}
+          aria-label={`${siteName} syncing clips from Windows to iPhone, iPhone to Android and Android to Mac, then back the other way (36 seconds, music only)`}
         >
           <source src="/video/clipward-devices.mp4" type="video/mp4" />
         </video>
