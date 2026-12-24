@@ -107,6 +107,11 @@ export default function PrivacyPage() {
         devices and saved in their clip history. This includes passwords. Turn these settings off if you&rsquo;d
         rather choose.
       </P>
+      <P>
+        If you pair with someone else&rsquo;s device, such as a friend&rsquo;s phone, it receives every clip you send
+        while it&rsquo;s connected and saves it in its own history. Choosing Disconnect or Forget stops new clips, but
+        doesn&rsquo;t delete the ones it already has.
+      </P>
 
       <H2>8. Children</H2>
       <P>{siteName} is not directed at children under 13, and we don&rsquo;t knowingly collect personal information from them.</P>

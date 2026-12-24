@@ -105,6 +105,12 @@ const steps = [
   { n: "3", title: "Copy here, paste there", body: "Copy on one device and it's ready to paste on the other. Pairing is remembered next time." },
 ];
 
+const shareIdeas = [
+  { title: "At home", body: "Send the shopping list, a recipe link or a delivery code to everyone's phone at once." },
+  { title: "With friends", body: "Share an address, a booking number or a long link without reading it out loud." },
+  { title: "No chat needed", body: "No phone numbers to swap and no group to set up. iPhone, Android, Mac and Windows all work together." },
+];
+
 const syncRows = [
   { platform: "macOS & Windows", receive: "Automatic", send: "Automatic when you copy, or the Send button" },
   { platform: "Android", receive: "Automatic, even in the background", send: "One tap: Quick Settings tile, notification, Share, or in the app. Automatic with the optional beta keyboard" },
@@ -112,6 +118,17 @@ const syncRows = [
 ];
 
 const faq: FaqItem[] = [
+  {
+    q: "Can I use it with family and friends?",
+    a: (
+      <>
+        Yes. Both of you install Clipward, join the same Wi-Fi and check the 6-digit code. After that, a clip you send
+        goes to every paired device that&rsquo;s connected, including theirs. Turn off Auto-send on desktop, Send When
+        Clipward Opens on iPhone, or automatic copies in the beta Android keyboard if you don&rsquo;t want everything
+        you copy to reach them.
+      </>
+    ),
+  },
   {
     q: "Do my devices need to be on the same network?",
     a: (
@@ -270,11 +287,36 @@ export default function HomePage() {
         </video>
       </Section>
 
+      {/* sharing with other people */}
+      <Section id="share">
+        <div className={sectionLeadClass}>
+          <Eyebrow>Family and friends</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">On the same Wi-Fi? Send them the text.</h2>
+          <p className="mt-4 text-mute dark:text-mute-dark">
+            {siteName} works between people, too. Pair with someone next to you, and the text you send is ready to
+            paste on their device.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-4 md:grid-cols-3">
+          {shareIdeas.map((s) => (
+            <div key={s.title} className="rounded-xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
+              <h3 className="text-[15px] font-semibold">{s.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-mute dark:text-mute-dark">{s.body}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-6 max-w-2xl text-sm leading-relaxed text-mute dark:text-mute-dark">
+          Good to know: a clip goes to every paired device that&rsquo;s connected. Before you pair with someone else,
+          turn off automatic sending so they only get what you choose. When you&rsquo;re done, choose Disconnect or
+          Forget.
+        </p>
+      </Section>
+
       {/* features */}
       <Section id="features">
         <div className={sectionLeadClass}>
           <Eyebrow>Features</Eyebrow>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">A clipboard that follows you, and nobody else.</h2>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">A clipboard that only goes where you pair it.</h2>
           <p className="mt-4 text-mute dark:text-mute-dark">
             Small, quiet and private. {siteName} does one job: whatever you copy on one device is ready to paste on
             the next.

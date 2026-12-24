@@ -20,13 +20,13 @@ export default function TermsPage() {
 
       <H2>1. Using {siteName}</H2>
       <P>
-        {siteName} syncs clipboard text between devices you own or are allowed to use, over a local network. You
+        {siteName} syncs clipboard text over a local network, between your own devices and those of people who agree to pair with you, such as family and friends. You
         need no account. You must be at least 13 years old (or the minimum age in your country) to use it.
       </P>
 
       <H2>2. Your content</H2>
       <P>
-        What you copy and send is yours. It moves only between your paired devices; we never receive it and claim
+        What you copy and send is yours. It moves only between paired devices; we never receive it and claim
         no rights in it. You are responsible for what you choose to sync, and for pairing only with devices you
         trust.
       </P>
@@ -34,6 +34,10 @@ export default function TermsPage() {
         {siteName} saves the clips you send and receive on each of your devices, for as long as you choose in Settings
         (1 day by default). Anyone who can use an unlocked device may be able to read them. With automatic sending on,
         whatever you copy is sent, including passwords, so turn it off or clear your history when you need to.
+      </P>
+      <P>
+        If you pair with another person&rsquo;s device, the clips you send go to it as well, and are saved in its clip
+        history. We can&rsquo;t recall or delete them from there. Send other people only what they agree to receive.
       </P>
 
       <H2>3. Acceptable use</H2>
