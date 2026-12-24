@@ -3,7 +3,7 @@ import { DesktopAppMock, PhoneAppMock } from "./_components/app-mock";
 import { Eyebrow, Section, containerClass, sectionLeadClass } from "./_components/container";
 import { FaqList, type FaqItem } from "./_components/faq";
 import { PhoneFrame, ShotImage, WindowFrame } from "./_components/frames";
-import { PlatformPills, PlatformTiles } from "./_components/platforms";
+import { AndroidIcon, AppleIcon, PlatformPills, PlatformTiles, WindowsIcon } from "./_components/platforms";
 import { AgreeLine, Code, SiteFooter, SiteHeader } from "./_components/site-chrome";
 import { firstShot, platforms, screenshotsFor, type Platform } from "./_lib/media";
 import { releasesUrl, siteName, supportEmail } from "./_lib/site";
@@ -103,6 +103,36 @@ const steps = [
   { n: "1", title: "Install on two devices", body: "Put Clipward on any two of your Mac, PC, iPhone or Android phone, on the same Wi-Fi." },
   { n: "2", title: "Match the code", body: "They find each other within seconds. Check both show the same 6 digits, then tap Pair (Codes match on Android) on each." },
   { n: "3", title: "Copy here, paste there", body: "Copy on one device and it's ready to paste on the other. Pairing is remembered next time." },
+];
+
+const otherIcons = (
+  <span className="flex gap-2">
+    <WindowsIcon />
+    <AndroidIcon />
+  </span>
+);
+
+const crossFlows = [
+  {
+    title: "Windows or Android to iPhone, iPad and Mac",
+    from: otherIcons,
+    to: <AppleIcon />,
+    points: [
+      "Press Ctrl+C on your PC and the text goes to your iPhone, iPad and Mac.",
+      "On Android, one tap sends what you copied.",
+      "Your iPhone or iPad receives it while Clipward is open. Your Mac receives it in the background.",
+    ],
+  },
+  {
+    title: "iPhone, iPad and Mac to Windows or Android",
+    from: <AppleIcon />,
+    to: otherIcons,
+    points: [
+      "Press ⌘C on your Mac and the text is ready to paste on your PC and Android phone.",
+      "On iPhone or iPad, open Clipward to send what you copied.",
+      "Your PC and Android phone receive it in the background.",
+    ],
+  },
 ];
 
 const shareIdeas = [
@@ -269,8 +299,8 @@ export default function HomePage() {
           <Eyebrow>See it work</Eyebrow>
           <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">One clip, every device.</h2>
           <p className="mt-4 text-mute dark:text-mute-dark">
-            Copy a line on a Mac and watch it land on an iPhone, an iPad and an Android phone. Then one tap sends the
-            next one back.
+            Copy on a Mac and paste on Android. Copy on Windows and paste on an iPhone. Then send it back the other
+            way.
           </p>
         </div>
         <video
@@ -281,10 +311,41 @@ export default function HomePage() {
           poster="/video/clipward-devices.jpg"
           width={1920}
           height={1080}
-          aria-label={`${siteName} syncing clips between a Mac, an iPhone, an iPad and an Android phone (25 seconds, music only)`}
+          aria-label={`${siteName} syncing clips between Windows, Android, Mac, iPhone and iPad, in both directions (31 seconds, music only)`}
         >
           <source src="/video/clipward-devices.mp4" type="video/mp4" />
         </video>
+      </Section>
+
+      {/* Windows and Android to Apple, and back */}
+      <Section id="cross-platform">
+        <div className={sectionLeadClass}>
+          <Eyebrow>Windows, Android and Apple</Eyebrow>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Copy on Windows. Paste on iPhone.</h2>
+          <p className="mt-4 text-mute dark:text-mute-dark">
+            Your devices don&rsquo;t have to come from the same company. {siteName} moves text between Windows or
+            Android and your Apple devices, in both directions.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-4 md:grid-cols-2">
+          {crossFlows.map((f) => (
+            <div key={f.title} className="rounded-2xl border border-line bg-card p-6 dark:border-line-dark dark:bg-card-dark">
+              <div className="flex items-center gap-4 text-brand dark:text-brand-400" aria-hidden>
+                {f.from}
+                <svg viewBox="0 0 48 24" className="h-6 w-12 text-mute dark:text-mute-dark" {...stroke}>
+                  <path d="M2 12h42M37 5l7 7-7 7" />
+                </svg>
+                {f.to}
+              </div>
+              <h3 className="mt-5 text-lg font-semibold">{f.title}</h3>
+              <ul className="mt-3 space-y-2 text-sm leading-relaxed text-mute dark:text-mute-dark">
+                {f.points.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </Section>
 
       {/* sharing with other people */}
