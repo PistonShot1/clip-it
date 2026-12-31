@@ -498,7 +498,11 @@ async function renderLogin() {
 renderLogin();
 $("login").addEventListener("change", async (e) => {
   const ok = await invoke("set_open_at_login", { enabled: e.target.checked });
-  if (!ok) toast("Couldn't change this. Check Login Items in System Settings.");
+  if (!ok) {
+    toast(navigator.userAgent.includes("Windows")
+      ? "Couldn't change this. Check Settings > Apps > Startup."
+      : "Couldn't change this. Check Login Items in System Settings.");
+  }
   renderLogin();
 });
 

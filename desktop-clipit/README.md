@@ -64,6 +64,10 @@ See **[MACOS_RELEASE.md](MACOS_RELEASE.md)**: signing, notarization, the App Sto
 for Transporter, and the GitHub secrets the release workflow uses. Bundle ID:
 `co.quantyr.clipit`.
 
+## Shipping on Windows (Microsoft Store)
+
+See **[WINDOWS_STORE.md](WINDOWS_STORE.md)**.
+
 ## Tests
 
 ```bash

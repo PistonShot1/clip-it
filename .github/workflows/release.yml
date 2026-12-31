@@ -10,6 +10,7 @@
 #                                                   still builds one by hand).
 #   iOS      Clip-It_<v>_<build>_iOS.ipa                uploaded to TestFlight (workflow artifact, not attached to the release)
 #   Windows  .exe (NSIS) + .msi
+#            Clipward_<v>_<build>_x64.msix          for the Microsoft Store (workflow artifact, see desktop-clipit/WINDOWS_STORE.md)
 #   Linux    .deb + .AppImage
 #   Android  clip-it-<tag>-android.aab              signed with the Play upload key: upload to Google Play
 #            clip-it-<tag>-android.apk              same key, installs directly (debug-signed if the secrets are missing)
@@ -147,6 +148,16 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --config '{"version":"${{ needs.create-release.outputs.version }}"}'
+
+  # ---------------------------------------------------------------- Windows: Microsoft Store (.msix)
+  # Kept as a workflow artifact, like the iOS .ipa: upload it in Partner Center.
+  windows-store:
+    needs: create-release
+    uses: ./.github/workflows/windows-store.yml
+    with:
+      version: ${{ needs.create-release.outputs.version }}
+      build: ${{ needs.create-release.outputs.build }}
+    secrets: inherit
 
   # ---------------------------------------------------------------- macOS: Mac App Store (.pkg)
   macos-app-store:

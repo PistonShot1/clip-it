@@ -1,0 +1,68 @@
+# Builds the Microsoft Store package and tries it on a real Windows machine: installs it, pairs
+# it with a pretend phone and sends clips both ways. See desktop-clipit/WINDOWS_STORE.md.
+#
+# release.yml runs this for every release tag. Download the .msix from the run's artifacts and
+# upload it in Partner Center. It isn't attached to the GitHub release: it is unsigned until the
+# Store signs it, so Windows wouldn't install it from there.
+name: Windows Store package
+
+on:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
+      build: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      version: { description: "Version, like 1.0.4", required: true }
+      build: { description: "Build number, like 13", required: true }
+  pull_request:
+    paths:
+      - "desktop-clipit/**"
+      - ".github/workflows/windows-store.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # Analytics is only on in real builds; a pull request build must not count as a user.
+      CLIPWARD_GA_MEASUREMENT_ID: ${{ github.event_name != 'pull_request' && vars.GA_MEASUREMENT_ID || '' }}
+      CLIPWARD_GA_API_SECRET: ${{ github.event_name != 'pull_request' && secrets.GA_MP_API_SECRET || '' }}
+      VERSION: ${{ inputs.version || '1.0.0' }}
+      BUILD: ${{ inputs.build || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-clipit/src-tauri -> target
+          key: msix
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install -g @tauri-apps/cli@^2
+
+      - name: Build the package
+        id: build
+        shell: pwsh
+        run: desktop-clipit/scripts/windows/build-msix.ps1 -Version $env:VERSION -Build $env:BUILD
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-package
+          path: ${{ steps.build.outputs.msix }}
+
+      - name: Install it and try it
+        shell: pwsh
+        run: |
+          python -m pip install --quiet websockets cryptography
+          desktop-clipit/scripts/windows/test-msix.ps1 -Msix "${{ steps.build.outputs.msix }}" -Out dist-test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: microsoft-store-test
+          path: dist-test
