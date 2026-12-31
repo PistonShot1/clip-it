@@ -1,6 +1,11 @@
 //! "Open at login" through Apple's `SMAppService` (macOS 13+). It works in the App Store sandbox
 //! and lists the app under System Settings > General > Login Items, where people can also turn
-//! it off. Off until someone turns it on. Other systems report `None` and the setting is hidden.
+//! it off. Off until someone turns it on.
+//!
+//! On Windows it works in the Microsoft Store build only, through the startup task declared in
+//! windows-store/AppxManifest.xml. People can also turn that off in Settings > Apps > Startup, and
+//! once they do, only they can turn it back on there. The .exe/.msi builds and Linux report `None`
+//! and the setting is hidden.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -38,7 +43,46 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod imp {
+    use windows::core::{Result, HSTRING};
+    use windows::ApplicationModel::{Package, StartupTask, StartupTaskState};
+
+    /// `TaskId` in windows-store/AppxManifest.xml.
+    const TASK_ID: &str = "ClipwardStartup";
+
+    fn is_on(state: StartupTaskState) -> bool {
+        state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy
+    }
+
+    /// Runs on its own thread: waiting for a WinRT call would block the window's thread.
+    fn with_task<T: Send + 'static>(f: impl FnOnce(StartupTask) -> Result<T> + Send + 'static) -> Option<T> {
+        std::thread::spawn(move || {
+            Package::Current()?; // fails outside the Store package
+            f(StartupTask::GetAsync(&HSTRING::from(TASK_ID))?.join()?)
+        })
+        .join()
+        .ok()?
+        .ok()
+    }
+
+    pub fn get() -> Option<bool> {
+        with_task(|task| Ok(is_on(task.State()?)))
+    }
+
+    pub fn set(enabled: bool) -> bool {
+        with_task(move |task| {
+            if enabled {
+                return Ok(is_on(task.RequestEnableAsync()?.join()?));
+            }
+            task.Disable()?;
+            Ok(!is_on(task.State()?))
+        })
+        .unwrap_or(false)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod imp {
     pub fn get() -> Option<bool> {
         None

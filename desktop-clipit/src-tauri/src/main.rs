@@ -125,7 +125,13 @@ fn set_analytics_enabled(enabled: bool) {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Must be the first plugin. Opening Clipward from the Start menu while it already runs (for
+    // example since login) shows its panel; a second copy couldn't use the sync port anyway.
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| panel::show(app, None)));
+
+    builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let clip_db = clipdb::ClipDb::open(&data_dir);
