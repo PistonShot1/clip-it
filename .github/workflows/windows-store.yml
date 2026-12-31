@@ -40,6 +40,7 @@ jobs:
         with:
           workspaces: desktop-clipit/src-tauri -> target
           key: msix
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22

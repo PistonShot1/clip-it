@@ -46,8 +46,8 @@ $manifest = [xml]$reader.ReadToEnd(); $reader.Dispose(); $zip.Dispose()
 $cert = New-SelfSignedCertificate -Type Custom -Subject $manifest.Package.Identity.Publisher -KeyUsage DigitalSignature `
   -FriendlyName "Clipward test" -CertStoreLocation Cert:\CurrentUser\My `
   -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-Export-Certificate $cert -FilePath "$Out/test.cer" | Out-Null
-Import-Certificate "$Out/test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Export-Certificate -Cert $cert -FilePath "$Out/test.cer" | Out-Null
+Import-Certificate -FilePath "$Out/test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $signtool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/10.*/x64/signtool.exe" | Select-Object -Last 1
 & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $signed
 if ($LASTEXITCODE) { throw "signtool failed" }
